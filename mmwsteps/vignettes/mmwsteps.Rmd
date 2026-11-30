@@ -1,0 +1,121 @@
+---
+title: "Marginal mean weighting through stratification, step by step"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Marginal mean weighting through stratification, step by step}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+`mmwsteps` follows the MMWS program's steps for marginal mean weighting
+through stratification (Hong, 2010): choose the variables' roles, fit the
+propensity model, check common support, stratify on the logit of the
+propensity score, check balance, compute the weights, and estimate the
+treatment effect with weighted regression. Each step's output follows MMWS's
+tables.
+
+```{r}
+library(mmwsteps)
+```
+
+## The data
+
+The example is the job-training (NSW) treated group combined with a CPS
+comparison group, restricted to cases with common support: 6,785 people, 185 of
+them trained. The outcome is earnings in 1978.
+
+```{r}
+nsw <- read.csv(system.file("extdata", "nsw_mmws.csv", package = "mmwsteps"))
+cv <- c("age", "education", "black", "hispanic", "married", "nodegree", "re75", "re74")
+x <- mmws_data(nsw, outcome = "re78", treatment = "treat", covariates = cv)
+```
+
+MMWS's own variable selection ("Other covariates", backward removal) keeps
+the covariates that predict the *outcome*, given the treatment: it removes the
+candidate with the largest p-value in a least-squares regression of the outcome
+until all have p < 0.05. `backward_removal()` shows what it would do; here the
+analysis keeps all eight covariates as "important" instead:
+
+```{r}
+backward_removal(x, other = c("hispanic", "married", "nodegree"))$removal
+```
+
+If some covariates were missing, `mmws_impute_check()` would tell in advance
+whether MMWS's own imputation is likely to stop with "Unable to impute" (it
+does when two categorical covariates are missing for the same cases), and
+`mmws_impute()` imputes outside MMWS.
+
+## Propensity model, strata and balance
+
+```{r}
+x <- x |> propensity()
+x$ps
+x <- x |> stratify(k = 10)
+balance(x)
+```
+
+Within each stratum, the treated and comparison groups should have similar
+logits; MMWS's F-statistic tests that overall. With these data most of the
+trained are in the top stratum, the lowest stratum has nobody trained (the table
+flags it), and the F-statistic is far from acceptable: the next step in MMWS
+would be to try other cut points with `stratify(x, cuts = ...)`.
+
+Before weighting, MMWS's "Show Bivariate Stats" compares the two groups on each
+covariate:
+
+```{r}
+bivariate(x, discrete = c("black", "hispanic", "married", "nodegree"))
+```
+
+## Weights and the treatment effect
+
+```{r}
+x <- x |> mmws_weights()
+```
+
+MMWS's "Balance Checking Tables" compare the weighted groups on the logit and on
+each covariate (standardized bias and two t-tests), and summarize how many
+covariates are still imbalanced; the second status light is green only when
+none are:
+
+```{r}
+balance_check(x, discrete = c("black", "hispanic", "married", "nodegree"))
+```
+
+```{r}
+x <- x |> estimate_effect()
+x$estimate
+```
+
+With covariates added to the weighted regression:
+
+```{r}
+estimate_effect(x, cv)$estimate
+```
+
+## Sensitivity analysis
+
+How far the estimate would move if an unmeasured confounder were as strong as
+each observed covariate (MMWS's table):
+
+```{r}
+sensitivity(x)
+```
+
+## Reproducing MMWS's own numbers
+
+By default `mmwsteps` uses standard formulas. `compat = TRUE` in `balance()`,
+`balance_check()`, `bivariate()`, `common_support()`, `relative_descriptives()`
+and `estimate_effect()` reproduces MMWS 2.4's printed numbers exactly, including
+the places where MMWS differs from the standard formulas (see the help pages;
+for example, MMWS's common support keeps every treated case and trims only the
+controls). The package's tests check these against MMWS's own output:
+
+```{r}
+y <- mmws_data(nsw, "re78", "treat", cv); y$weights <- nsw$mmws_wgt   # weights saved by MMWS
+estimate_effect(y, compat = TRUE)$estimate
+```

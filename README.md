@@ -6,13 +6,15 @@ open-source tools.
 
 ## Where things stand
 
-- **The method in R:** the R package `mmwsteps`, in
-  [HLMSteps-r-package](https://github.com/erweinstein/HLMSteps-r-package), reproduces MMWS 2.4's
+- **The method in R:** the R package `mmwsteps` (in `mmwsteps/`, also kept in
+  [HLMSteps-r-package](https://github.com/erweinstein/HLMSteps-r-package)) reproduces MMWS 2.4's
   steps and output (strata, weights, balance checks and status lights, common support,
   descriptive tables, backward removal, the weighted outcome model, the sensitivity analysis),
   checked against MMWS's own numbers. It uses the correct methods by default; `compat = TRUE`
   reproduces MMWS where MMWS 2.4 differs.
-- **This repository** will hold the new program: a Rust core, with the R package as its
+- **How MMWS 2.4 computes what it prints:** `docs/MMWS-program-internals.md`, worked out by
+  decompiling `mmws24.exe` and reproducing its output, with the places where MMWS 2.4 is wrong.
+- **This repository** will also hold the new program: a Rust core, with the R package as its
   reference, and a step-by-step interface like MMWS's.
 
 ## Plan
