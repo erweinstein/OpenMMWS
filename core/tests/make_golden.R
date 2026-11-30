@@ -28,3 +28,18 @@ for (nm in names(cases)) {
   put(nm, "wbal_chi", c(t(as.matrix(dd[!is.na(dd$chisq), c("chisq", "p")]))))
 }
 write.csv(do.call(rbind, out), "core/tests/golden_nsw.csv", row.names = FALSE)
+# descriptive tables and backward removal (case D: caliper support so the relative table has two parts)
+out <- list()
+x <- mmws_data(d, "re78", "treat", cv) |> propensity() |> common_support("caliper")
+dsc <- descriptives(x)$table; put("D", "desc", c(t(as.matrix(dsc[, -1]))))
+for (cp in c(FALSE, TRUE)) {
+  b <- bivariate(x, discrete = c("black", "hispanic", "married", "nodegree"), compat = cp); tag <- if (cp) "c" else "d"
+  put("D", paste0("biv_cont_", tag), c(t(as.matrix(b$continuous[, -1]))))
+  dd <- b$discrete; put("D", paste0("biv_disc_", tag), c(t(as.matrix(dd[, c("PropTreated", "PropControl")]))))
+  put("D", paste0("biv_chi_", tag), c(t(as.matrix(dd[!is.na(dd$chisq), c("chisq", "p")]))))
+  r <- relative_descriptives(x, compat = cp)$table; put("D", paste0("rel_", tag), c(t(as.matrix(r[, -1]))))
+  br <- backward_removal(x, other = c("re74", "re75", "married", "nodegree", "hispanic"), compat = cp)
+  put("D", paste0("br_", tag), c(match(br$removal$removed, cv) - 1, br$removal$p))
+}
+tl <- tolerance(x)$table; put("D", "tol", c(t(as.matrix(tl[, -1]))))
+write.csv(do.call(rbind, out), "core/tests/golden_describe.csv", row.names = FALSE)

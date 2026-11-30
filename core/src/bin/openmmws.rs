@@ -1,7 +1,7 @@
 //! openmmws: run an MMWS analysis from the command line.
 //!   openmmws DATA.csv --outcome Y --treatment Z --covariates X1,X2,... [--strata 5]
-//!            [--support full|overlap|caliper] [--att] [--compat] [--mmws-propensity]
-use openmmws::{data, Estimand, Mmws, SupportMethod};
+//!            [--support full|overlap|caliper] [--att] [--compat] [--mmws-propensity] [--describe]
+use openmmws::{data, describe, Estimand, Mmws, SupportMethod};
 
 fn main() {
     if let Err(e) = run() {
@@ -25,6 +25,32 @@ fn run() -> Result<(), String> {
     let cv = cn.iter().map(|n| get(n)).collect::<Result<Vec<_>, _>>()?;
     let compat = args.iter().any(|a| a == "--compat");
     let mut m = Mmws::new(&y, &z, cn.clone(), cv)?;
+    if args.iter().any(|a| a == "--describe") {
+        let mut names = vec!["outcome".to_string(), "treatment".to_string()];
+        names.extend(cn.clone());
+        let mut cols = vec![m.outcome.clone(), m.treatment.clone()];
+        cols.extend(m.covariates.clone());
+        println!("Descriptive statistics\n  {:<16} {:>6} {:>12} {:>12} {:>12} {:>12}", "Variable", "N", "Minimum", "Maximum", "Mean", "SD");
+        for r in describe::descriptives(&names, &cols) {
+            println!("  {:<16} {:>6} {:>12.4} {:>12.4} {:>12.4} {:>12.4}", r.name, r.n, r.min, r.max, r.mean, r.sd);
+        }
+        let disc: Vec<usize> = (0..cn.len()).filter(|&j| describe::is_discrete(&m.covariates[j])).collect();
+        let (c, d) = m.bivariate(&disc, compat);
+        println!("\nTreated-control differences before weighting (continuous covariates)");
+        for r in &c {
+            println!("  {:<16} treated {:>10.4} ({:.4})  control {:>10.4} ({:.4})  diff {:>10.4}  SE {:>8.4}  t {:>7.3}  p {:.4}", r.name, r.mean_t, r.sd_t, r.mean_c, r.sd_c, r.diff, r.se, r.t, r.p);
+        }
+        println!("\nDiscrete covariates: share of each category's cases treated");
+        for r in &d {
+            let cats: Vec<String> = r.categories.iter().zip(&r.prop_treated).map(|(k, p)| format!("{k}: {p:.4}")).collect();
+            println!("  {:<16} {}  chi-square {:.4} on {} d.f., p {:.4}", r.name, cats.join("  "), r.chisq, r.df, r.p);
+        }
+        println!("\nTolerance (1 - R^2 on the other covariates)");
+        for (n, r2, tol) in m.tolerance()? {
+            println!("  {:<16} R^2 {:.4}  tolerance {:.4}", n, r2, tol);
+        }
+        println!();
+    }
     m.propensity(&(0..cn.len()).collect::<Vec<_>>(), args.iter().any(|a| a == "--mmws-propensity"))?;
     let sup = match arg(&args, "--support").as_deref() {
         Some("overlap") => SupportMethod::Overlap,
