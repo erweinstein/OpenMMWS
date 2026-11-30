@@ -14,13 +14,28 @@ open-source tools.
   reproduces MMWS where MMWS 2.4 differs.
 - **How MMWS 2.4 computes what it prints:** `docs/MMWS-program-internals.md`, worked out by
   decompiling `mmws24.exe` and reproducing its output, with the places where MMWS 2.4 is wrong.
-- **This repository** will also hold the new program: a Rust core, with the R package as its
-  reference, and a step-by-step interface like MMWS's.
+- **The Rust core** (`core/`, crate `openmmws-core`, no dependencies) carries out MMWS's steps:
+  - the propensity model (maximum likelihood, or MMWS 2.4's clipped IRLS)
+  - common support
+  - strata of ceiling(n/k) cases, or strata at given cut points
+  - balance within strata and the F test
+  - ATE and ATT weights
+  - balance after weighting (continuous and discrete covariates)
+  - the weighted outcome model with model-based and robust SEs
+  - the sensitivity analysis
+
+  It has a `compat` switch for MMWS 2.4's conventions. Its tests compare it with `mmwsteps` on
+  the nsw_cps data in three set-ups (default methods and MMWS-compatible ones); everything agrees
+  to 1e-6 relative or better. The one exception is the propensity model's SEs, which differ by
+  about 1e-5 because `mmwsteps` takes the IRLS weights from the step before the last.
+  `cargo run --release --bin openmmws -- DATA.csv --outcome Y --treatment Z --covariates X1,X2,...`
+  runs an analysis from the command line.
+- **Still to come:** the step-by-step interface.
 
 ## Plan
 
-1. A Rust crate for the computations (propensity model, strata, MMW weights, balance
-   statistics, weighted outcome models, sensitivity analysis), checked against `mmwsteps`.
+1. A Rust crate for the computations (done: `core/`), checked against `mmwsteps`. Still to port:
+   descriptive tables, backward removal and multiple imputation.
 2. A desktop and web interface that walks through MMWS's steps in order.
 3. Extensions MMWS 2.4 doesn't have: multivalued treatments, ATT and ATC weights, and multiple
    imputation of missing covariates.

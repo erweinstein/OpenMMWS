@@ -1,0 +1,18 @@
+[package]
+name = "openmmws-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.84"
+description = "Marginal mean weighting through stratification (Hong, 2010): the computations of the MMWS program, in Rust"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "openmmws"
+
+[[bin]]
+name = "openmmws"
+path = "src/bin/openmmws.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
