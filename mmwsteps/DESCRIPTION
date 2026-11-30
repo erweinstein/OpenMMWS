@@ -1,0 +1,20 @@
+Package: mmwsteps
+Type: Package
+Title: Marginal Mean Weighting Through Stratification, Step by Step
+Version: 0.0.1
+Authors@R: person("Eliot", "Weinstein", role = c("aut", "cre"), email = "eliotw@uchicago.edu")
+Description: Carries out marginal mean weighting through stratification
+    (Hong, 2010) one step at a time, as in the MMWS program: assign variable
+    roles, fit the propensity model, choose the region of common support,
+    form strata on the logit of the propensity score, check balance within
+    strata, compute the weights, estimate the treatment effect with
+    model-based and robust standard errors, and run MMWS's
+    sensitivity analysis for omitted covariates. Output follows MMWS's tables.
+License: GPL (>= 3)
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: stats
+Suggests: testthat (>= 3.0.0), knitr, rmarkdown
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
