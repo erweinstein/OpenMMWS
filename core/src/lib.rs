@@ -7,6 +7,7 @@
 pub mod dist;
 pub mod la;
 pub mod data;
+pub mod describe;
 
 use dist::{p_chisq, p_f, p_norm2, p_norm_as, p_t2, qnorm};
 
@@ -119,10 +120,10 @@ pub struct Estimate {
     pub df: usize,
 }
 
-fn mean(v: &[f64]) -> f64 {
+pub(crate) fn mean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len() as f64
 }
-fn sd(v: &[f64]) -> f64 {
+pub(crate) fn sd(v: &[f64]) -> f64 {
     let m = mean(v);
     (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / (v.len() as f64 - 1.0)).sqrt()
 }
@@ -141,7 +142,7 @@ fn rank_first(v: &[f64]) -> Vec<usize> {
 /// Weighted least squares with model-based (MMWS's) and robust (sandwich) covariance matrices.
 /// Returns (b, Vmodel, Vrobust, residuals). `extra_df` is subtracted from n - p for the error
 /// variance (MMWS 2.4 subtracts 2 more).
-fn wls(x: &[Vec<f64>], y: &[f64], w: &[f64], extra_df: f64) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>), String> {
+pub(crate) fn wls(x: &[Vec<f64>], y: &[f64], w: &[f64], extra_df: f64) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>), String> {
     let p = x.len();
     let n = y.len();
     let mut a = vec![0.0; p * p];
