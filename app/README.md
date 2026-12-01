@@ -25,7 +25,7 @@ leaves the computer.
 4. **Strata.** The number of strata (blocks of ceiling(n/k) cases, as MMWS forms them), the
    stratum table with the F test (first status light), a histogram with the cut points, editable
    cut points and Reset to default, and the balance within strata of any covariate.
-5. **Weights and balance.** The MMWS table (ATE weights, or ATT), then the balance-checking
+5. **Weights and balance.** The MMWS table (ATE weights, or ATT or ATC), then the balance-checking
    tables after weighting with the summary counts (second status light).
 6. **Treatment effect.** Weighted least squares of the outcome on the treatment, optionally with
    covariates, with model-based and robust SEs. When cases are missing values of the variables

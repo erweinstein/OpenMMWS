@@ -19,7 +19,7 @@ open-source tools.
   - common support
   - strata of ceiling(n/k) cases, or strata at given cut points
   - balance within strata and the F test
-  - ATE and ATT weights
+  - ATE, ATT and ATC weights
   - balance after weighting (continuous and discrete covariates)
   - the weighted outcome model with model-based and robust SEs
   - the sensitivity analysis
@@ -39,7 +39,7 @@ open-source tools.
   about 1e-5 because `mmwsteps` takes the IRLS weights from the step before the last.
   `cargo run --release --bin openmmws -- DATA.csv --outcome Y --treatment Z --covariates X1,X2,...`
   runs an analysis from the command line (`--describe` adds the descriptive tables;
-  `--impute 20 --seed 1` imputes the missing values 20 times and pools the results). The
+  `--att` or `--atc` chooses the estimand; `--impute 20 --seed 1` imputes the missing values 20 times and pools the results). The
   imputation test checks the EM estimates against `mmwsteps` (1e-8) and the pooled effect from
   200 imputations against R's within Monte Carlo error.
 - **The app** (`app/`, Nov 30): MMWS's steps in a window like the HLMSteps app's (data and
@@ -54,8 +54,8 @@ open-source tools.
 
 1. A Rust crate for the computations (done: `core/`), checked against `mmwsteps`.
 2. A desktop and web interface that walks through MMWS's steps in order (done: `app/`).
-3. Extensions MMWS 2.4 doesn't have: ATT weights and multiple imputation of missing values
-   (done, in the core, the command line and the app); ATC weights and multivalued treatments
+3. Extensions MMWS 2.4 doesn't have: ATT and ATC weights and multiple imputation of missing
+   values (done, in `mmwsteps`, the core, the command line and the app); multivalued treatments
    (still to do).
 
 ## Reference

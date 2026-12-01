@@ -184,7 +184,7 @@ fn analyse(t: &openmmws::data::Table, c: &Choices) -> Result<Results, String> {
         }
     }
     let effect = (0..e.coef.len()).map(|i| vec![e.names[i].clone(), f(e.coef[i], 4), f(e.se[i], 4), f(e.t[i], 3), p(e.p[i]), f(e.se_robust[i], 4), p(e.p_robust[i])]).collect();
-    let est = if wt.estimand == Estimand::Att { "ATT" } else { "ATE" };
+    let est = wt.estimand.label();
     let effect_note = format!("{est}: weighted regression of {} on {}\n({} cases, {} d.f.).", c.outcome, c.treatment, e.n, e.df);
 
     let mut report = format!("OpenMMWS (native experiment)\nOutcome {}; treatment {}; covariates {}\n", c.outcome, c.treatment, c.covariates.join(", "));
@@ -254,6 +254,7 @@ fn main() {
     let mut estimand = RadioButtons::new();
     estimand.append("ATE: average treatment effect");
     estimand.append("ATT: effect on the treated");
+    estimand.append("ATC: effect on the controls");
     estimand.set_selected(0);
     let mut compat = Checkbox::new("Follow MMWS 2.4's own conventions (its p-values and SDs)");
     compat.set_checked(false);
@@ -390,7 +391,7 @@ fn main() {
                     2 => SupportMethod::Caliper(0.2),
                     _ => SupportMethod::Full,
                 },
-                estimand: if estimand.selected() == 1 { Estimand::Att } else { Estimand::Ate },
+                estimand: Estimand::from_index(estimand.selected().clamp(0, 2) as u8),
                 compat: compat.checked(),
                 mmws_algorithm: mmws_alg.checked(),
             };

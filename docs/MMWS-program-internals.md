@@ -169,15 +169,15 @@ WeightIt (`weightit(..., subclass = k)`) and MatchIt (`matchit(..., method = "su
 - **MMWS's weights match MatchIt's.** MatchIt's ATE subclass weights, nₛ / n_z,ₛ normalized to mean 1 within each treatment group (its default), equal MMWS's saved weights to 10⁻¹⁵. WeightIt's subclass weights are the inverse of the stratum-specific treated proportion, so multiplying them by the marginal proportion in each treatment group gives the same weights. (WeightIt's documentation says `stabilize = TRUE` gives Hong's weights; in our Nov 9 check that option gave different values, probably because WeightIt's strata differ from MMWS's; not yet looked into.)
 - **Strata differ slightly.** Using MMWS's own logit and 5 strata (R 4.3.3, MatchIt 4.8.2, WeightIt 2.1.0), MatchIt put 1,034 of the 1,038 STAR children in the same stratum as MMWS. The other 4 sit at cut points, because `quantile()` cuts differ from MMWS's blocks of ⌈n/k⌉; the weights differ by at most 0.075 as a result. Applied to MMWS's own strata, MatchIt's weight function reproduces `mmws_wgt` exactly.
 
-| | MMWS 2.4 | MatchIt `subclass` | WeightIt `subclass` |
-|---|---|---|---|
-| Strata | sort by the balance score and fill blocks of ⌈n/k⌉; user can edit cut points | quantiles of the distance (by estimand), or user-supplied | quantiles of the PS, by estimand |
-| Estimands | ATE only | ATT (default), ATC, ATE | ATE, ATT, ATC |
-| Strata with no one in a group | no warning (only the first status light turns red) | `min.n` (default 1) moves units in from other subclasses; with `min.n = 0` such subclasses are dropped | units moved in from neighbouring subclasses |
-| Common support | its own options (with the row-pairing bug) | `discard =` options | none built in |
-| Balance check | F-statistics within strata, weighted balance tables, status lights | `summary()`, via cobalt | via cobalt |
-| Missing covariates | built-in EM imputation | none | none |
-| Workflow | step-by-step dialogs | one call | one call |
+| | MMWS 2.4 | MatchIt `subclass` | WeightIt `subclass` | `mmwsteps` and OpenMMWS |
+|---|---|---|---|---|
+| Strata | sort by the balance score and fill blocks of ⌈n/k⌉; user can edit cut points | quantiles of the distance (by estimand), or user-supplied | quantiles of the PS, by estimand | as MMWS 2.4 |
+| Estimands | ATE only | ATT (default), ATC, ATE | ATE, ATT, ATC | ATE (default), ATT, ATC |
+| Strata with no one in a group | no warning (only the first status light turns red) | `min.n` (default 1) moves units in from other subclasses; with `min.n = 0` such subclasses are dropped | units moved in from neighbouring subclasses | their cases get weight 0 (MMWS 2.4's behaviour as an option) |
+| Common support | its own options (with the row-pairing bug) | `discard =` options | none built in | full range, overlap of the two groups or with calipers (MMWS 2.4's treated-group range with compatibility on), without the row-pairing bug |
+| Balance check | F-statistics within strata, weighted balance tables, status lights | `summary()`, via cobalt | via cobalt | as MMWS 2.4, with correct p-values by default |
+| Missing covariates | built-in EM imputation | none | none | multiple imputation from a multivariate normal model (EM, then draws of the parameters and the missing values), pooled by Rubin's rules |
+| Workflow | step-by-step dialogs | one call | one call | one function per step (R); step by step in the OpenMMWS app |
 
 ## 7. Open questions and follow-ups
 
@@ -201,7 +201,7 @@ WeightIt (`weightit(..., subclass = k)`) and MatchIt (`matchit(..., method = "su
 
 ## 8. Reproducing it in R
 
-The R package `mmwsteps` (working name; see the R roadmap) reproduces MMWS's strata, weights, common support (`common_support(compat = TRUE)`), F-statistic, balance-checking tables and both status lights (`balance()` and `balance_check()`), descriptive tables (`descriptives()`, `bivariate()`, `tolerance()`, `relative_descriptives()`), sensitivity analysis and standard errors, with tests against MMWS's own numbers. It fixes MMWS's clipping, z² p-values and common-support row pairing by default, and `compat = TRUE` reproduces MMWS's standard errors, p-values and balance counts.
+The R package `mmwsteps` (working name; see the R roadmap) reproduces MMWS's strata, weights, common support (`common_support(compat = TRUE)`), F-statistic, balance-checking tables and both status lights (`balance()` and `balance_check()`), descriptive tables (`descriptives()`, `bivariate()`, `tolerance()`, `relative_descriptives()`), sensitivity analysis and standard errors, with tests against MMWS's own numbers. It fixes MMWS's clipping, z² p-values and common-support row pairing by default, and `compat = TRUE` reproduces MMWS's standard errors, p-values and balance counts. OpenMMWS (a Rust core with a command line and a step-by-step app) carries out the same steps and is tested against `mmwsteps`. Both add what MMWS 2.4 doesn't have: ATT and ATC weights (December 1, 2026: ATC weights are 1 for controls and n₀ₛ · Pr(Z = 1) / (n₁ₛ · Pr(Z = 0)) for treated cases) and multiple imputation of missing values with the steps run on each completed data set (`mmws_impute()`; in OpenMMWS's Rust core, command line and app since December 1).
 
 ## References
 

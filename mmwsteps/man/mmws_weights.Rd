@@ -4,12 +4,12 @@
 \alias{mmws_weights}
 \title{Step 6: the weights}
 \usage{
-mmws_weights(x, estimand = c("ATE", "ATT"), empty = c("drop", "keep"))
+mmws_weights(x, estimand = c("ATE", "ATT", "ATC"), empty = c("drop", "keep"))
 }
 \arguments{
 \item{x}{stratified object.}
 
-\item{estimand}{"ATE" (default; MMWS's only choice) or "ATT".}
+\item{estimand}{"ATE" (default; MMWS's only choice), "ATT" or "ATC".}
 
 \item{empty}{what to do with cases in a stratum that has nobody in the other
 group: "drop" (weight 0; default) or "keep" (MMWS 2.4's behavior).}
@@ -17,6 +17,8 @@ group: "drop" (weight 0; default) or "keep" (MMWS 2.4's behavior).}
 \description{
 ATE weights (as in MMWS): w = n_s Pr(Z = z) / n_zs, where n_s is the size of
 stratum s, n_zs the number in treatment group z in stratum s and Pr(Z = z)
-the proportion in group z in the analysis sample. ATT weights: 1 for treated
-cases, n_1s Pr(Z = 0) / (n_0s Pr(Z = 1)) for controls.
+the proportion in group z in the analysis sample. ATT weights (the average
+treatment effect on the treated): 1 for treated cases, n_1s Pr(Z = 0) /
+(n_0s Pr(Z = 1)) for controls. ATC weights (on the controls): 1 for controls,
+n_0s Pr(Z = 1) / (n_1s Pr(Z = 0)) for treated cases.
 }

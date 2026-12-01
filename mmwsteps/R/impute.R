@@ -66,12 +66,14 @@
 #' @param k number of strata.
 #' @param support common-support method (see [common_support()]).
 #' @param adjust optional covariates for covariance adjustment in the outcome model.
+#' @param estimand "ATE" (default), "ATT" or "ATC" (see [mmws_weights()]).
 #' @param seed random seed (for reproducible imputations).
 #' @return a list with the pooled table, the per-imputation estimates and the
 #'   completed data sets.
 #' @export
 mmws_impute <- function(data, outcome, treatment, covariates, m = 5, k = 5, support = "full",
-                        adjust = NULL, seed = NULL) {
+                        adjust = NULL, estimand = c("ATE", "ATT", "ATC"), seed = NULL) {
+  estimand <- match.arg(estimand)
   if (!is.null(seed)) set.seed(seed)
   d <- as.data.frame(data)
   d <- d[!is.na(d[[outcome]]) & !is.na(d[[treatment]]), , drop = FALSE]
@@ -84,7 +86,7 @@ mmws_impute <- function(data, outcome, treatment, covariates, m = 5, k = 5, supp
     Yi <- .impute_once(Y, em$mu, em$S)
     di <- d; di[, vars] <- Yi; comp[[i]] <- di
     x <- suppressMessages(mmws_data(di, outcome, treatment, covariates)) |> propensity() |>
-      common_support(support) |> stratify(k) |> mmws_weights() |> estimate_effect(adjust)
+      common_support(support) |> stratify(k) |> mmws_weights(estimand) |> estimate_effect(adjust)
     res[[i]] <- x$estimate$table
   }
   est <- t(sapply(res, function(t) t$Coefficient)); colnames(est) <- res[[1]]$Predictor

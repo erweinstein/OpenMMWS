@@ -13,6 +13,7 @@ mmws_impute(
   k = 5,
   support = "full",
   adjust = NULL,
+  estimand = c("ATE", "ATT", "ATC"),
   seed = NULL
 )
 }
@@ -29,6 +30,8 @@ outcome or the treatment are dropped before imputation.}
 \item{support}{common-support method (see [common_support()]).}
 
 \item{adjust}{optional covariates for covariance adjustment in the outcome model.}
+
+\item{estimand}{"ATE" (default), "ATT" or "ATC" (see \code{\link[=mmws_weights]{mmws_weights()}}).}
 
 \item{seed}{random seed (for reproducible imputations).}
 }

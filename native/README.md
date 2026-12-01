@@ -13,7 +13,7 @@ GTK.
 
 1. Open a data file (CSV, Stata or SPSS; the system's own file dialog).
 2. Choose the outcome and the treatment, and tick the covariates (a native table with check boxes).
-3. Strata, common support, ATE or ATT, MMWS 2.4's conventions and its propensity algorithm.
+3. Strata, common support, ATE, ATT or ATC, MMWS 2.4's conventions and its propensity algorithm.
 4. Run: tabs for the propensity model, the strata and the balance of the score within them, the
    weights, the balance after weighting, the treatment effect and a text report.
 

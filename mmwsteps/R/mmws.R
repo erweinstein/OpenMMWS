@@ -228,14 +228,16 @@ print.mmws_balance <- function(x, ...) {
 #'
 #' ATE weights (as in MMWS): w = n_s Pr(Z = z) / n_zs, where n_s is the size of
 #' stratum s, n_zs the number in treatment group z in stratum s and Pr(Z = z)
-#' the proportion in group z in the analysis sample. ATT weights: 1 for treated
-#' cases, n_1s Pr(Z = 0) / (n_0s Pr(Z = 1)) for controls.
+#' the proportion in group z in the analysis sample. ATT weights (the average
+#' treatment effect on the treated): 1 for treated cases, n_1s Pr(Z = 0) /
+#' (n_0s Pr(Z = 1)) for controls. ATC weights (on the controls): 1 for controls,
+#' n_0s Pr(Z = 1) / (n_1s Pr(Z = 0)) for treated cases.
 #' @param x stratified object.
-#' @param estimand "ATE" (default; MMWS's only choice) or "ATT".
+#' @param estimand "ATE" (default; MMWS's only choice), "ATT" or "ATC".
 #' @param empty what to do with cases in a stratum that has nobody in the other
 #'   group: "drop" (weight 0; default) or "keep" (MMWS 2.4's behavior).
 #' @export
-mmws_weights <- function(x, estimand = c("ATE", "ATT"), empty = c("drop", "keep")) {
+mmws_weights <- function(x, estimand = c("ATE", "ATT", "ATC"), empty = c("drop", "keep")) {
   estimand <- match.arg(estimand); empty <- match.arg(empty)
   z <- x$data[[x$treatment]]; st <- x$strata$stratum
   inS <- !is.na(st)
@@ -247,8 +249,10 @@ mmws_weights <- function(x, estimand = c("ATE", "ATT"), empty = c("drop", "keep"
     s <- st[i]; zz <- z[i] + 1
     bad <- any(nzs[s, ] == 0)
     if (bad && empty == "drop") next
-    w[i] <- if (estimand == "ATE") ns[s] * pz[zz] / nzs[s, zz]
-            else if (z[i] == 1) 1 else nzs[s, 2] * pz[1] / (nzs[s, 1] * pz[2])
+    w[i] <- switch(estimand,
+      ATE = ns[s] * pz[zz] / nzs[s, zz],
+      ATT = if (z[i] == 1) 1 else nzs[s, 2] * pz[1] / (nzs[s, 1] * pz[2]),
+      ATC = if (z[i] == 0) 1 else nzs[s, 1] * pz[2] / (nzs[s, 2] * pz[1]))
   }
   x$weights <- w; x$estimand <- estimand
   x$weight_table <- data.frame(Stratum = seq_len(x$strata$k), n0 = as.vector(nzs[, 1]),
