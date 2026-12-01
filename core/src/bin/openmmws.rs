@@ -1,6 +1,8 @@
 //! openmmws: run an MMWS analysis from the command line.
 //!   openmmws DATA.csv --outcome Y --treatment Z --covariates X1,X2,... [--strata 5]
 //!            [--support full|overlap|caliper] [--att] [--compat] [--mmws-propensity] [--describe]
+//!            [--impute M [--seed S]]
+use openmmws::impute::{mmws_impute, Steps};
 use openmmws::{data, describe, Estimand, Mmws, SupportMethod};
 
 fn main() {
@@ -24,6 +26,34 @@ fn run() -> Result<(), String> {
     let cn: Vec<String> = arg(&args, "--covariates").ok_or("--covariates is needed")?.split(',').map(|s| s.to_string()).collect();
     let cv = cn.iter().map(|n| get(n)).collect::<Result<Vec<_>, _>>()?;
     let compat = args.iter().any(|a| a == "--compat");
+    let support = match arg(&args, "--support").as_deref() {
+        Some("overlap") => SupportMethod::Overlap,
+        Some("caliper") => SupportMethod::Caliper(0.2),
+        _ => SupportMethod::Full,
+    };
+    let strata = arg(&args, "--strata").and_then(|s| s.parse().ok()).unwrap_or(5);
+    let estimand = if args.iter().any(|a| a == "--att") { Estimand::Att } else { Estimand::Ate };
+    if let Some(mi) = arg(&args, "--impute") {
+        let mi: usize = mi.parse().map_err(|_| "--impute needs the number of imputations")?;
+        let seed: u64 = arg(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
+        let st = Steps { propensity: vec![], mmws_propensity: args.iter().any(|a| a == "--mmws-propensity"), support, strata, estimand, adjust: vec![], compat };
+        let r = mmws_impute(&y, &z, &cn, &cv, mi, &st, seed)?;
+        println!("Multiple imputation: {mi} imputations from a multivariate normal model (EM converged in {} iterations; seed {seed})", r.em_iterations);
+        if r.dropped > 0 {
+            println!("{} cases set aside for a missing outcome or treatment", r.dropped);
+        }
+        for (n, k) in &r.missing {
+            println!("  {:<16} {:>6} values imputed", n, k);
+        }
+        println!("\nTreatment effect ({}), pooled by Rubin's rules", if estimand == Estimand::Att { "ATT" } else { "ATE" });
+        for (label, rows) in [("model-based SEs", &r.model_based), ("robust SEs", &r.robust)] {
+            println!("  with {label}");
+            for (n, q) in r.names.iter().zip(rows.iter()) {
+                println!("    {:<12} {:>10.4}  SE {:>8.4}  t {:>8.4}  df {:>10.1}  p {:>7.4}  FMI {:.4}", n, q[0], q[1], q[2], q[3], q[4], q[5]);
+            }
+        }
+        return Ok(());
+    }
     let mut m = Mmws::new(&y, &z, cn.clone(), cv)?;
     if args.iter().any(|a| a == "--describe") {
         let mut names = vec!["outcome".to_string(), "treatment".to_string()];
@@ -52,15 +82,10 @@ fn run() -> Result<(), String> {
         println!();
     }
     m.propensity(&(0..cn.len()).collect::<Vec<_>>(), args.iter().any(|a| a == "--mmws-propensity"))?;
-    let sup = match arg(&args, "--support").as_deref() {
-        Some("overlap") => SupportMethod::Overlap,
-        Some("caliper") => SupportMethod::Caliper(0.2),
-        _ => SupportMethod::Full,
-    };
-    m.common_support(sup, compat)?;
-    m.stratify(arg(&args, "--strata").and_then(|s| s.parse().ok()).unwrap_or(5), None)?;
+    m.common_support(support, compat)?;
+    m.stratify(strata, None)?;
     let b = m.balance(None, compat)?;
-    m.weights(if args.iter().any(|a| a == "--att") { Estimand::Att } else { Estimand::Ate }, true)?;
+    m.weights(estimand, true)?;
     let e = m.estimate(&[], compat)?;
     println!("cases: {} ({} set aside for missing values)", m.n(), m.n_missing);
     if let Some(p) = &m.propensity {

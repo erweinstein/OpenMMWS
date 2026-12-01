@@ -10,6 +10,7 @@ pub mod data;
 pub mod check;
 pub mod describe;
 pub mod io;
+pub mod impute;
 
 use dist::{p_chisq, p_f, p_norm2, p_norm_as, p_t2, qnorm};
 

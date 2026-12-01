@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use openmmws::check::BalanceCheck;
 use openmmws::data::Table;
 use openmmws::dist::p_norm_as;
+use openmmws::impute::{mmws_impute, Steps};
 use openmmws::{describe, io, Estimand, Estimate, Mmws, SupportMethod};
 use std::rc::Rc;
 
@@ -77,6 +78,8 @@ struct S {
     thr: Signal<f64>,
     est: Signal<Option<Estimate>>,
     dialog: Signal<u8>,
+    mi_m: Signal<usize>,
+    mi_seed: Signal<u64>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -746,6 +749,61 @@ fn run_estimate(mut s: S) {
     }
 }
 
+/// Multiple imputation: impute the missing values m times from a multivariate normal model,
+/// run steps 2 to 6 with the current settings on each completed data set, and pool by Rubin's rules.
+fn run_impute(s: S) {
+    let Some(t) = s.table.read().clone() else { return say(s, "Open a data file first (File menu).") };
+    let (y, z, cv) = (role_cols(s, Role::Outcome), role_cols(s, Role::Treatment), cov_cols(s));
+    if y.len() != 1 || z.len() != 1 || cv.is_empty() {
+        return say(s, "Choose one outcome, one treatment and at least one covariate (Data and variables).");
+    }
+    let used: Vec<usize> = [y[0], z[0]].into_iter().chain(cv.iter().copied()).collect();
+    if !used.iter().any(|&c| t.cols[c].iter().any(|v| v.is_nan())) {
+        return say(s, "No values are missing in the variables used, so there is nothing to impute.");
+    }
+    let names: Vec<String> = cv.iter().map(|&c| t.names[c].clone()).collect();
+    let covs: Vec<Vec<f64>> = cv.iter().map(|&c| t.cols[c].clone()).collect();
+    let compat = *s.compat.read();
+    let strata = s.mm.read().as_ref().and_then(|m| m.strata.as_ref().map(|x| x.k)).unwrap_or(*s.k.read());
+    let st = Steps {
+        propensity: vec![],
+        mmws_propensity: *s.alg.read(),
+        support: match *s.support.read() {
+            0 => SupportMethod::Full,
+            1 => SupportMethod::Overlap,
+            _ => SupportMethod::Caliper(*s.cal.read()),
+        },
+        strata,
+        estimand: if *s.estimand.read() == 1 { Estimand::Att } else { Estimand::Ate },
+        adjust: s.adjust.read().iter().enumerate().filter(|(i, &b)| b && *i < names.len()).map(|(i, _)| i).collect(),
+        compat,
+    };
+    let (m, seed) = (*s.mi_m.read(), *s.mi_seed.read());
+    match mmws_impute(&t.cols[y[0]], &t.cols[z[0]], &names, &covs, m, &st, seed) {
+        Ok(r) => {
+            let row = |n: &str, q: &[f64; 6]| vec![esc(n), f4(q[0]), f4(q[1]), f4(q[2]), format!("{:.1}", q[3]), f4(q[4]), f4(q[5])];
+            let head = ["Variable", "Coefficient", "SE", "t", "d.f.", "p", "FMI"];
+            let mut h = String::from("<h3>With model-based SEs</h3>");
+            h += &tbl(&head, &r.names.iter().zip(&r.model_based).map(|(n, q)| row(n, q)).collect::<Vec<_>>());
+            h += "<h3>With robust SEs</h3>";
+            h += &tbl(&head, &r.names.iter().zip(&r.robust).map(|(n, q)| row(n, q)).collect::<Vec<_>>());
+            let imp: Vec<Vec<String>> = r.missing.iter().map(|(n, k)| vec![esc(n), k.to_string()]).collect();
+            h += &tbl(&["Variable", "Values imputed"], &imp);
+            h += &note(&format!(
+                "{m} imputations (seed {seed}) from a multivariate normal model of the outcome, treatment and covariates, fitted by EM ({} iterations); each draws the mean and covariance matrix from their approximate posterior, then the missing values. Steps 2 to 6 were run on each completed data set with the current settings ({} strata{}), and the results pooled by Rubin\u{2019}s rules. FMI: fraction of missing information.{}{}",
+                r.em_iterations,
+                strata,
+                if st.estimand == Estimand::Att { ", ATT" } else { ", ATE" },
+                if r.dropped > 0 { format!(" {} cases missing the outcome or treatment were set aside.", r.dropped) } else { String::new() },
+                if role_cols(s, Role::Score).is_empty() && !s.mm.read().as_ref().is_some_and(|m| m.strata.as_ref().is_some_and(|x| x.cuts.is_some())) { String::new() } else { " The propensity model is refitted and the strata are equal-frequency in every imputation; your own balancing score and cut points are not used.".to_string() }
+            ));
+            add_out(s, 6, "Treatment effect pooled over multiple imputations", h);
+            say(s, format!("Pooled over {m} imputations."));
+        }
+        Err(e) => say(s, format!("Multiple imputation not computable: {e}.")),
+    }
+}
+
 // step 7 ---------------------------------------------------------------------------------------
 
 fn run_sensitivity(s: S) {
@@ -896,6 +954,8 @@ fn App() -> Element {
         thr: use_signal(|| 0.05),
         est: use_signal(|| None),
         dialog: use_signal(|| 0),
+        mi_m: use_signal(|| 20),
+        mi_seed: use_signal(|| 1),
     };
     use_effect(|| {
         let _ = document::eval(A11Y_JS);
@@ -931,6 +991,11 @@ fn App() -> Element {
     let have_strata = mm.as_ref().is_some_and(|m| m.strata.is_some());
     let have_w = mm.as_ref().is_some_and(|m| m.weights.is_some());
     let have_est = s.est.read().is_some();
+    let n_incomplete = {
+        let used: Vec<usize> = role_cols(s, Role::Outcome).into_iter().chain(role_cols(s, Role::Treatment)).chain(cov_cols(s)).collect();
+        s.table.read().as_ref().map_or(0, |t| (0..t.cols.first().map_or(0, |c| c.len())).filter(|&i| used.iter().any(|&c| t.cols[c][i].is_nan())).count())
+    };
+    let have_missing = n_incomplete > 0;
     let done = [have_data, have_mm, have_support, have_strata, have_w, have_est, s.outs.read().iter().any(|o| o.step == 7)];
     let reach = [true, have_data, have_mm, have_mm, have_strata, have_w, have_est];
     let step = *s.step.read();
@@ -1088,6 +1153,19 @@ fn App() -> Element {
                                 }
                             }
                             div { class: "btns", button { class: "act primary", disabled: !have_w, onclick: move |_| run_estimate(s), "Estimate the treatment effect" } }
+                            if have_missing {
+                                fieldset { class: "group",
+                                    legend { "Multiple imputation" }
+                                    p { class: "hint", "{n_incomplete} cases are missing a value of a variable used. Impute them, rerun steps 2 to 6 on each completed data set, and pool the estimates." }
+                                    div { class: "btns",
+                                        label { class: "inline", "Imputations"
+                                            input { class: "num", r#type: "number", min: "2", max: "1000", step: "1", value: "{s.mi_m}", oninput: move |e| { if let Ok(v) = e.value().parse::<usize>() { s.mi_m.set(v.clamp(2, 1000)) } } } }
+                                        label { class: "inline", "Seed"
+                                            input { class: "num", r#type: "number", min: "1", step: "1", value: "{s.mi_seed}", oninput: move |e| { if let Ok(v) = e.value().parse::<u64>() { s.mi_seed.set(v) } } } }
+                                        button { class: "act", onclick: move |_| run_impute(s), "Impute and pool" }
+                                    }
+                                }
+                            }
                         },
                         _ => rsx! {
                             p { class: "hint", "How much would the estimate change if a confounder like each observed covariate had been left out?" }
@@ -1182,7 +1260,7 @@ fn StepVars(s: S) -> Element {
                 }
             }
         }
-        p { class: "note", "{ncase} cases. Cases missing any variable used are set aside (impute them elsewhere first)." }
+        p { class: "note", "{ncase} cases. Cases missing any variable used are set aside; step 6 can impute them instead." }
         div { class: "btns",
             button { class: "act", onclick: move |_| show_descriptives(s), "Show descriptives" }
             button { class: "act", onclick: move |_| show_bivariate(s), "Show bivariate stats" }
@@ -1211,7 +1289,7 @@ fn Differences() -> Element {
                 li { "Balance-checking tables: the control group's SD, the discrete covariates' chi-square p-values and the summary counts are computed correctly; MMWS 2.4's counts double-count continuous covariates and its chi-square p-values are far too small." }
                 li { "Outcome model: s\u{b2} on n \u{2212} p d.f. and t-based p-values (MMWS 2.4: n \u{2212} p \u{2212} 2, normal p)." }
                 li { "The status lights are repainted as soon as a table changes." }
-                li { "Also: ATT weights, Stata and SPSS files of any recent version, and results saved as one HTML file." }
+                li { "Also: ATT weights, multiple imputation of missing values (step 6), Stata and SPSS files of any recent version, and results saved as one HTML file." }
             }
             p { class: "note", "Not yet in OpenMMWS: MMWS's imputation of missing covariates and its mediator option." }
         }
