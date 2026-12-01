@@ -28,7 +28,10 @@ leaves the computer.
 5. **Weights and balance.** The MMWS table (ATE weights, or ATT), then the balance-checking
    tables after weighting with the summary counts (second status light).
 6. **Treatment effect.** Weighted least squares of the outcome on the treatment, optionally with
-   covariates, with model-based and robust SEs.
+   covariates, with model-based and robust SEs. When cases are missing values of the variables
+   used, **Multiple imputation** imputes them (the number of imputations and the seed can be
+   set), runs steps 2 to 6 on each completed data set with the current settings, and pools the
+   estimates by Rubin's rules (with the d.f. and the fraction of missing information).
 7. **Sensitivity analysis.** MMWS's table of ζ, λ, the bias ζλ and the adjusted effect with 95%
    intervals.
 
@@ -40,7 +43,8 @@ Options → **MMWS 2.4 compatibility** reproduces MMWS 2.4's output, including w
 incorrectly (see Help → How OpenMMWS differs from MMWS 2.4 and `docs/MMWS-program-internals.md`).
 It doesn't reproduce MMWS 2.4's row-pairing bug after common support.
 
-Screenshots (nsw_cps data): `screenshots/`.
+Screenshots (nsw_cps data): `screenshots/` (`6-multiple-imputation.png`: the nsw_cps data with
+10% of education, married, re74 and re75 deleted at random, `core/tests/data/nsw_mi.csv`).
 
 ## Checks
 
@@ -54,6 +58,10 @@ Screenshots (nsw_cps data): `screenshots/`.
   tables (2 and 5 strata) match MMWS 2.4's own output on Windows 11
   (`mmwsteps/inst/extdata/tutoring/`) to every printed digit.
 - Saved .sav files read back in R (haven) with the same values as the .csv.
+- Multiple imputation on `core/tests/data/nsw_mi.csv` (200 imputations, seed 1) gives in the app
+  the same pooled numbers as the command line (treatment effect 20.8488, SE 2124.6950, robust SE
+  1525.0878); `mmwsteps::mmws_impute` (its own random numbers) gives 30.75, 2137.29 and 1511.31,
+  within Monte Carlo error.
 
 ## Build
 

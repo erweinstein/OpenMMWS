@@ -212,3 +212,6 @@ pre.text { font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space
 .flag { color: var(--red); font-weight: 600; }
 .out .tbl th { white-space: normal; vertical-align: bottom; }
 .out .tbl th, .out .tbl td { padding: 3px 6px; }
+
+fieldset.group { border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px 4px; margin: 14px 0 6px; }
+fieldset.group legend { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 4px; }
