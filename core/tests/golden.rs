@@ -72,5 +72,8 @@ fn matches_mmwsteps_on_nsw_cps() {
         }
         close(name, "wbal_disc", &disc, &w("wbal_disc"), 1e-6);
         close(name, "wbal_chi", &chi, &w("wbal_chi"), 1e-6);
+        let bc = m.balance_check(&[2, 3, 4, 5], compat).unwrap();
+        let counts: Vec<f64> = bc.counts.iter().map(|&c| c as f64).chain([bc.green as u8 as f64]).collect();
+        assert_eq!(counts, w("wbal_counts"), "{name}: balance-check counts and light");
     }
 }

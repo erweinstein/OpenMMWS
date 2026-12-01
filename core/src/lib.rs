@@ -7,7 +7,9 @@
 pub mod dist;
 pub mod la;
 pub mod data;
+pub mod check;
 pub mod describe;
+pub mod io;
 
 use dist::{p_chisq, p_f, p_norm2, p_norm_as, p_t2, qnorm};
 

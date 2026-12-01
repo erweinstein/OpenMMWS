@@ -12,7 +12,3 @@ name = "openmmws"
 [[bin]]
 name = "openmmws"
 path = "src/bin/openmmws.rs"
-
-[profile.release]
-lto = true
-codegen-units = 1
