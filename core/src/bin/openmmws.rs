@@ -2,7 +2,10 @@
 //!   openmmws DATA.csv --outcome Y --treatment Z --covariates X1,X2,... [--strata 5]
 //!            [--support full|overlap|caliper] [--att | --atc] [--compat] [--mmws-propensity] [--describe]
 //!            [--impute M [--seed S]]
+//! A treatment with three or more categories gets MMWS for a multivalued treatment (Hong, 2012):
+//! strata and weights for each category, with --support full|overlap and --adjust X1,X2.
 use openmmws::impute::{mmws_impute, Steps};
+use openmmws::multi::{fmt_level, mmws_multi, MultiSupport};
 use openmmws::{data, describe, Estimand, Mmws, SupportMethod};
 
 fn main() {
@@ -39,6 +42,42 @@ fn run() -> Result<(), String> {
     } else {
         Estimand::Ate
     };
+    let mut cats: Vec<f64> = z.iter().copied().filter(|v| !v.is_nan()).collect();
+    cats.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    cats.dedup();
+    if cats.len() > 2 {
+        let adjust: Vec<usize> = arg(&args, "--adjust").map(|a| a.split(',').filter_map(|n| cn.iter().position(|c| c == n)).collect()).unwrap_or_default();
+        let sup = if arg(&args, "--support").as_deref() == Some("overlap") { MultiSupport::Overlap } else { MultiSupport::Full };
+        let r = mmws_multi(&y, &z, &cn, &cv, strata, sup, &adjust)?;
+        let lv: Vec<String> = r.levels.iter().map(|v| fmt_level(*v)).collect();
+        println!("MMWS for a multivalued treatment: categories {} (reference {})", lv.join(", "), lv[0]);
+        println!("cases: {} of {} in the analysis\n\nMultinomial propensity model ({} iterations)", r.keep.iter().filter(|&&b| b).count(), r.rows.len(), r.iterations);
+        for c in &r.propensity {
+            println!("  {:<6} {:<16} {:>12.4} {:>10.4} {:>10.4} {:>8.4}", fmt_level(c.category), c.name, c.estimate, c.se, c.z, c.p);
+        }
+        println!("\nBalance of each category's score within its strata");
+        for b in &r.balance {
+            println!("  {:<6} F = {:.6} on ({}, {}) d.f., p = {:.6}", fmt_level(b.category), b.f, b.df.0, b.df.1, b.p);
+        }
+        if r.empty_cells > 0 {
+            println!("  {} strata have nobody who received their category", r.empty_cells);
+        }
+        println!("\nWeights (stratum: n, n receiving the category, weight)");
+        for (l, tab) in lv.iter().zip(&r.weight_table) {
+            let cells: Vec<String> = tab.iter().enumerate().map(|(s, (n, nz, w))| format!("{}: {} {} {:.4}", s + 1, n, nz, w)).collect();
+            println!("  {:<6} {}", l, cells.join("   "));
+        }
+        println!("\nCovariate balance: largest distance of a group mean from the sample mean (SDs), before and after weighting");
+        for c in &r.covariate_balance {
+            println!("  {:<16} {:>8.4} {:>8.4}", c.name, c.max_before, c.max_after);
+        }
+        let e = &r.estimate;
+        println!("\nTreatment effects against category {} (t on {} d.f.; robust SEs: HC0)", lv[0], e.df);
+        for i in 0..e.coef.len() {
+            println!("  {:<16} {:>10.4}  SE {:>8.4}  t {:>8.4}  p {:>7.4}   robust SE {:>8.4}  t {:>8.4}  p {:>7.4}", e.names[i], e.coef[i], e.se[i], e.t[i], e.p[i], e.se_robust[i], e.t_robust[i], e.p_robust[i]);
+        }
+        return Ok(());
+    }
     if let Some(mi) = arg(&args, "--impute") {
         let mi: usize = mi.parse().map_err(|_| "--impute needs the number of imputations")?;
         let seed: u64 = arg(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);

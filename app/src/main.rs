@@ -8,12 +8,14 @@ use openmmws::check::BalanceCheck;
 use openmmws::data::Table;
 use openmmws::dist::p_norm_as;
 use openmmws::impute::{mmws_impute, Steps};
+use openmmws::multi::{fmt_level, mmws_multi, MultiSupport};
 use openmmws::{describe, io, Estimand, Estimate, Mmws, SupportMethod};
 use std::rc::Rc;
 
 const CSS: Asset = asset!("/assets/main.css");
 const NSW: &str = include_str!("../../mmwsteps/inst/extdata/nsw_mmws.csv");
 const TUTORING: &str = include_str!("../../mmwsteps/inst/extdata/tutoring/tutoring_practice.csv");
+const MULTI: &str = include_str!("../../mmwsteps/inst/extdata/multi/multi_sim.csv");
 
 fn main() {
     dioxus::launch(App);
@@ -37,7 +39,7 @@ const ROLES: [(Role, &str); 7] = [
     (Role::Unused, "Unused"),
     (Role::Id, "ID"),
     (Role::Outcome, "Outcome"),
-    (Role::Treatment, "Treatment (0/1)"),
+    (Role::Treatment, "Treatment"),
     (Role::Important, "Covariate: important"),
     (Role::Other, "Covariate: other"),
     (Role::Score, "Bal. score (own logit)"),
@@ -80,6 +82,7 @@ struct S {
     dialog: Signal<u8>,
     mi_m: Signal<usize>,
     mi_seed: Signal<u64>,
+    msup: Signal<bool>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -188,6 +191,10 @@ fn sample(s: S) -> Result<(Mmws, Vec<usize>, Option<Vec<f64>>), String> {
     if sc.len() > 1 {
         return Err("Choose at most one balancing score.".into());
     }
+    let ncat = treatment_levels(s).len();
+    if ncat > 2 {
+        return Err(format!("The treatment has {ncat} categories: use \u{201c}Run MMWS for a multivalued treatment\u{201d} in step 1 (Data and variables)."));
+    }
     let need: Vec<usize> = [y[0], z[0]].into_iter().chain(cv.iter().copied()).chain(sc.iter().copied()).collect();
     let n = t.cols[0].len();
     let rows: Vec<usize> = (0..n).filter(|&i| need.iter().all(|&c| !t.cols[c][i].is_nan())).collect();
@@ -245,6 +252,12 @@ fn open_example(s: S, which: &str) {
                 ("re75", Role::Important),
                 ("re74", Role::Important),
             ],
+        )
+    } else if which == "multi" {
+        (
+            "multi_sim (made-up data, three programs)",
+            MULTI,
+            vec![("id", Role::Id), ("score", Role::Outcome), ("program", Role::Treatment), ("pretest", Role::Important), ("ses", Role::Important), ("female", Role::Important)],
         )
     } else {
         (
@@ -354,6 +367,78 @@ fn do_backward(mut s: S) {
         }
         Err(e) => say(s, e),
     }
+}
+
+/// The treatment's categories, when one treatment is chosen.
+fn treatment_levels(s: S) -> Vec<f64> {
+    let z = role_cols(s, Role::Treatment);
+    let Some(t) = s.table.read().clone() else { return vec![] };
+    if z.len() != 1 {
+        return vec![];
+    }
+    let mut v: Vec<f64> = t.cols[z[0]].iter().copied().filter(|x| !x.is_nan()).collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v.dedup();
+    v
+}
+
+/// MMWS for a multivalued treatment (Hong, 2012): every step at once, with strata and weights for
+/// each treatment category.
+fn run_multi(s: S) {
+    let Some(t) = s.table.read().clone() else { return say(s, "Open a data file first (File menu).") };
+    let (y, z, cv) = (role_cols(s, Role::Outcome), role_cols(s, Role::Treatment), cov_cols(s));
+    if y.len() != 1 || z.len() != 1 || cv.is_empty() {
+        return say(s, "Choose one outcome, one treatment and at least one covariate.");
+    }
+    let names: Vec<String> = cv.iter().map(|&c| t.names[c].clone()).collect();
+    let covs: Vec<Vec<f64>> = cv.iter().map(|&c| t.cols[c].clone()).collect();
+    let k = (*s.k.read()).max(1);
+    let sup = if *s.msup.read() { MultiSupport::Overlap } else { MultiSupport::Full };
+    let r = match mmws_multi(&t.cols[y[0]], &t.cols[z[0]], &names, &covs, k, sup, &[]) {
+        Ok(r) => r,
+        Err(e) => return say(s, format!("Not computable: {e}.")),
+    };
+    let lv: Vec<String> = r.levels.iter().map(|v| fmt_level(*v)).collect();
+    let ps: Vec<Vec<String>> = r.propensity.iter().map(|c| vec![esc(&fmt_level(c.category)), esc(&c.name), f4(c.estimate), f4(c.se), f4(c.z), f4(c.p)]).collect();
+    let mut h = String::from("<h3>Multinomial propensity model</h3>");
+    h += &tbl(&["Category", "Variable", "Coefficient", "SE", "z", "p"], &ps);
+    h += &note(&format!("Multinomial logistic regression of the treatment on the covariates (maximum likelihood, {} iterations); category {} is the reference.", r.iterations, esc(&lv[0])));
+    let nk = r.keep.iter().filter(|&&b| b).count();
+    if let Some(bd) = &r.bounds {
+        let rows: Vec<Vec<String>> = lv.iter().zip(bd).map(|(l, (lo, hi))| vec![esc(l), f4(*lo), f4(*hi)]).collect();
+        h += "<h3>Common support</h3>";
+        h += &tbl(&["Score for category", "Lower", "Upper"], &rows);
+        h += &note(&format!("{nk} of {} cases have every category\u{2019}s score within every group\u{2019}s range of it.", r.rows.len()));
+    }
+    h += "<h3>Balance of each category\u{2019}s score within its strata</h3>";
+    let br: Vec<Vec<String>> = r.balance.iter().map(|b| vec![esc(&fmt_level(b.category)), f6(b.f), format!("({}, {})", b.df.0, b.df.1), f6(b.p)]).collect();
+    h += &tbl(&["Category", "F", "d.f.", "p"], &br);
+    h += &note(&format!(
+        "For each category, the {nk} cases are cut into {k} strata of the logit of their score for that category, and MMWS\u{2019}s F-test compares the score of those who received the category with the others\u{2019} within strata.{}",
+        if r.empty_cells > 0 { format!(" <b>{} strata have nobody who received their category</b>; fewer strata may help.", r.empty_cells) } else { String::new() }
+    ));
+    h += "<h3>Weights</h3>";
+    let mut wr = Vec::new();
+    for (l, tab) in lv.iter().zip(&r.weight_table) {
+        for (st, (n, nz, w)) in tab.iter().enumerate() {
+            wr.push(vec![esc(l), (st + 1).to_string(), n.to_string(), nz.to_string(), if *nz > 0 { f4(*w) } else { String::new() }]);
+        }
+    }
+    h += &tbl(&["Category", "Stratum", "n", "n (category)", "Weight"], &wr);
+    h += &note("A case that received category z gets the weight n<sub>s</sub> &middot; Pr(Z = z) / n<sub>z,s</sub> from its stratum s on the score for z, so each weighted group has the composition of the whole sample (Hong, 2012).");
+    h += "<h3>Covariate balance</h3>";
+    let mut head: Vec<String> = vec!["Covariate".into(), "Mean".into(), "SD".into(), "Largest difference before".into(), "after".into()];
+    head.extend(lv.iter().map(|l| format!("Weighted mean ({})", esc(l))));
+    let cr: Vec<Vec<String>> = r.covariate_balance.iter().map(|c| [esc(&c.name), f4(c.mean), f4(c.sd), f4(c.max_before), f4(c.max_after)].into_iter().chain(c.weighted.iter().map(|v| f4(*v))).collect()).collect();
+    h += &tbl(&head.iter().map(|x| x.as_str()).collect::<Vec<_>>(), &cr);
+    h += &note("The largest distance of a group\u{2019}s mean from the mean of the analysis sample, in SDs of the sample, before and after weighting.");
+    h += "<h3>Treatment effects</h3>";
+    let e = &r.estimate;
+    let er: Vec<Vec<String>> = (0..e.names.len()).map(|i| vec![esc(&e.names[i]), f4(e.coef[i]), f4(e.se[i]), f4(e.t[i]), f4(e.p[i]), f4(e.se_robust[i]), f4(e.t_robust[i]), f4(e.p_robust[i])]).collect();
+    h += &tbl(&["Variable", "Coefficient", "SE (model-based)", "t", "p", "SE (robust)", "t", "p"], &er);
+    h += &note(&format!("Weighted least squares of the outcome on indicators of the categories other than {}, {} cases; t on {} d.f.; robust SEs: the sandwich (HC0). Each coefficient estimates the average effect of that category against {}.", esc(&lv[0]), e.n, e.df, esc(&lv[0])));
+    add_out(s, 1, "MMWS for a multivalued treatment", h);
+    say(s, "MMWS for a multivalued treatment done.");
 }
 
 // step 2 ---------------------------------------------------------------------------------------
@@ -957,6 +1042,7 @@ fn App() -> Element {
         dialog: use_signal(|| 0),
         mi_m: use_signal(|| 20),
         mi_seed: use_signal(|| 1),
+        msup: use_signal(|| false),
     };
     use_effect(|| {
         let _ = document::eval(A11Y_JS);
@@ -1029,6 +1115,7 @@ fn App() -> Element {
                         div { class: "menu-items", role: "menu", onclick: close_menus,
                             button { role: "menuitem", onclick: move |_| open_example(s, "nsw"), "Open example: nsw_cps (job training, 16,177 cases)" }
                             button { role: "menuitem", onclick: move |_| open_example(s, "tutoring"), "Open example: tutoring (made-up, 500 students)" }
+                            button { role: "menuitem", onclick: move |_| open_example(s, "multi"), "Open example: three programs (made-up, 1,500 students)" }
                             button { role: "menuitem", onclick: move |_| { let _ = document::eval("document.getElementById('openfile').click()"); }, "Open data file (.csv, .dta, .sav)\u{2026}" }
                             hr {}
                             button { role: "menuitem", disabled: !have_mm, onclick: move |_| save_data(s, false), "Save data with strata and weights (.csv)" }
@@ -1226,6 +1313,7 @@ fn StepVars(s: S) -> Element {
     let roles = s.roles.read().clone();
     let disc = s.disc.read().clone();
     let ncase = t.cols[0].len();
+    let ncat = treatment_levels(s).len();
     rsx! {
         p { class: "hint", "Give each variable its role. Covariates marked \u{201c}other\u{201d} are candidates for backward removal; MMWS treats a covariate with whole-number values and at most 10 categories as discrete." }
         table { class: "vartable",
@@ -1273,6 +1361,19 @@ fn StepVars(s: S) -> Element {
                 input { class: "num", r#type: "number", step: "0.01", min: "0", max: "1", value: "{s.thr}", oninput: move |e| { if let Ok(v) = e.value().parse::<f64>() { s.thr.set(v) } } } }
             button { class: "act", onclick: move |_| do_backward(s), "Do regression (backward removal)" }
         }
+        if ncat > 2 {
+            fieldset { class: "group",
+                legend { "Multivalued treatment" }
+                p { class: "hint", "The treatment has {ncat} categories. Steps 2 to 7 are for a treatment coded 0/1; for {ncat} categories, OpenMMWS fits a multinomial propensity model, forms strata and weights for each category (Hong, 2012), checks balance and estimates each category\u{2019}s effect against the first, all at once." }
+                div { class: "btns",
+                    label { class: "inline", "Strata"
+                        input { class: "num", r#type: "number", min: "1", max: "50", step: "1", value: "{s.k}", oninput: move |e| { if let Ok(v) = e.value().parse::<usize>() { s.k.set(v.clamp(1, 50)) } } } }
+                    label { class: "radio", input { r#type: "radio", name: "msup", checked: !*s.msup.read(), onchange: move |_| s.msup.set(false) } "Full range" }
+                    label { class: "radio", input { r#type: "radio", name: "msup", checked: *s.msup.read(), onchange: move |_| s.msup.set(true) } "Common support" }
+                    button { class: "act primary", onclick: move |_| run_multi(s), "Run MMWS for a multivalued treatment" }
+                }
+            }
+        }
     }
 }
 
@@ -1291,7 +1392,7 @@ fn Differences() -> Element {
                 li { "Balance-checking tables: the control group's SD, the discrete covariates' chi-square p-values and the summary counts are computed correctly; MMWS 2.4's counts double-count continuous covariates and its chi-square p-values are far too small." }
                 li { "Outcome model: s\u{b2} on n \u{2212} p d.f. and t-based p-values (MMWS 2.4: n \u{2212} p \u{2212} 2, normal p)." }
                 li { "The status lights are repainted as soon as a table changes." }
-                li { "Also: ATT weights, multiple imputation of missing values (step 6), Stata and SPSS files of any recent version, and results saved as one HTML file." }
+                li { "Also: ATT and ATC weights, treatments with three or more categories (Hong, 2012; Data and variables), multiple imputation of missing values (step 6), Stata and SPSS files of any recent version, and results saved as one HTML file." }
             }
             p { class: "note", "Not yet in OpenMMWS: MMWS's imputation of missing covariates and its mediator option." }
         }

@@ -11,6 +11,7 @@ pub mod check;
 pub mod describe;
 pub mod io;
 pub mod impute;
+pub mod multi;
 
 use dist::{p_chisq, p_f, p_norm2, p_norm_as, p_t2, qnorm};
 
@@ -154,7 +155,7 @@ pub(crate) fn sd(v: &[f64]) -> f64 {
 }
 
 /// Rank positions (0-based) with ties broken by order, as R's rank(ties.method = "first") - 1
-fn rank_first(v: &[f64]) -> Vec<usize> {
+pub(crate) fn rank_first(v: &[f64]) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..v.len()).collect();
     idx.sort_by(|&a, &b| v[a].partial_cmp(&v[b]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b)));
     let mut r = vec![0; v.len()];
@@ -208,7 +209,7 @@ impl Mmws {
             return Err("all variables must have the same number of cases".into());
         }
         if treatment.iter().any(|&z| !z.is_nan() && z != 0.0 && z != 1.0) {
-            return Err("the treatment must be coded 0/1; for more than two groups, make one 0/1 indicator per comparison".into());
+            return Err("the treatment must be coded 0/1; a treatment with three or more categories has its own analysis (openmmws::multi)".into());
         }
         let ok: Vec<bool> = (0..n).map(|i| !outcome[i].is_nan() && !treatment[i].is_nan() && covariates.iter().all(|c| !c[i].is_nan())).collect();
         let pick = |v: &[f64]| -> Vec<f64> { v.iter().zip(&ok).filter(|(_, &k)| k).map(|(x, _)| *x).collect() };
