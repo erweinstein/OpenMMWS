@@ -93,7 +93,7 @@ The app is a set of static files, so any web server can serve it; no R, no sign-
 server, beside HLMSteps:
 
 1. Copy the zip up and unpack it (as for the other zips):
-   `cd ~ && unzip -oq openmmws-app.zip -d openmmws-app`.
+   `cd ~ && unzip -oq openmmws-app.zip` (it unpacks into `~/openmmws-app`).
 2. Put the files where Caddy can read them, e.g. `sudo mkdir -p /srv/openmmws && sudo cp -r
    ~/openmmws-app/web/public/. /srv/openmmws/` (mount `/srv/openmmws` into the Caddy container
    if Caddy runs in Docker).
