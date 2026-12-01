@@ -158,8 +158,10 @@ pre.text { font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space
 @media (prefers-color-scheme: dark) { :root { --tube: #6f8cff; --tube-soft: #263052; --green: #3fbf72; --red: #ff6b6b; } }
 .brand { font: 600 14px/1 "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif; letter-spacing: .02em;
   margin-right: 14px; display: inline-flex; align-items: center; gap: 6px; }
-.brand .roundel { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--red); position: relative; }
-.brand .roundel::after { content: ""; position: absolute; left: -6px; right: -6px; top: 4px; height: 3px; background: var(--tube); }
+.brand .mark { width: 20px; height: 14px; position: relative; display: inline-block; }
+.brand .mark::before, .brand .mark::after { content: ""; position: absolute; top: 1px; width: 12px; height: 12px; border-radius: 50%; }
+.brand .mark::before { left: 0; background: var(--tube); }
+.brand .mark::after { left: 8px; background: #e8632b; mix-blend-mode: multiply; }
 .panes.mmws { grid-template-columns: 230px minmax(360px, 0.9fr) minmax(460px, 1.3fr); }
 /* the steps, drawn as a line with stations */
 .rail { list-style: none; margin: 4px 0 0; padding: 0; position: relative; }

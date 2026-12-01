@@ -956,7 +956,7 @@ fn App() -> Element {
                 onmouseenter: move |_| menu_off.set(false),
                 onfocusin: move |_| menu_off.set(false),
                 h1 { class: "sr-only", "OpenMMWS" }
-                span { class: "brand", span { class: "roundel", "aria-hidden": "true" } "OpenMMWS" }
+                span { class: "brand", span { class: "mark", "aria-hidden": "true" } "OpenMMWS" }
                 nav { class: "menus", role: "menubar", "aria-label": "Menus",
                     div { class: "menu", role: "none",
                         span { class: "menu-title", role: "menuitem", tabindex: "0", "aria-haspopup": "menu", "File" }
