@@ -1,0 +1,6 @@
+[application]
+name = "openmmws-app"
+default_platform = "web"
+
+[web.app]
+title = "OpenMMWS"

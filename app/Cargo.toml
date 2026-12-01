@@ -1,0 +1,16 @@
+[package]
+name = "openmmws-app"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "OpenMMWS: marginal mean weighting through stratification, step by step (the app)"
+
+[dependencies]
+dioxus = { version = "=0.7.9" }
+openmmws-core = { path = "../core" }
+base64 = "0.22"
+
+[features]
+default = []
+web = ["dioxus/web"]
+desktop = ["dioxus/desktop"]

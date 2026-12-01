@@ -26,6 +26,7 @@ for (nm in names(cases)) {
   put(nm, "wbal_cont", c(t(as.matrix(bc$continuous[, -1]))))
   dd <- bc$discrete; put(nm, "wbal_disc", c(t(as.matrix(dd[, c("Difference", "Bias")]))))
   put(nm, "wbal_chi", c(t(as.matrix(dd[!is.na(dd$chisq), c("chisq", "p")]))))
+  put(nm, "wbal_counts", c(bc$summary$Number, bc$light == "green"))
 }
 write.csv(do.call(rbind, out), "core/tests/golden_nsw.csv", row.names = FALSE)
 # descriptive tables and backward removal (case D: caliper support so the relative table has two parts)
@@ -43,3 +44,14 @@ for (cp in c(FALSE, TRUE)) {
 }
 tl <- tolerance(x)$table; put("D", "tol", c(t(as.matrix(tl[, -1]))))
 write.csv(do.call(rbind, out), "core/tests/golden_describe.csv", row.names = FALSE)
+
+# data files for the readers (core/tests/data): the made-up tutoring data, with missing values and a
+# string variable, written by haven as Stata releases 113-118 and as SPSS files
+suppressMessages(library(haven))
+tut <- read.csv("mmwsteps/inst/extdata/tutoring/tutoring_practice.csv")
+tut$age[c(3, 10)] <- NA; tut$school <- sprintf("s%02d", tut$id %% 7)
+dir.create("core/tests/data", showWarnings = FALSE)
+write.csv(tut, "core/tests/data/tut.csv", row.names = FALSE, na = "")
+for (v in c(8, 10, 12, 13, 14, 15)) write_dta(tut, sprintf("core/tests/data/tut_v%d.dta", v), version = v)
+write_sav(tut, "core/tests/data/tut_none.sav", compress = "none")
+write_sav(tut, "core/tests/data/tut_byte.sav", compress = "byte")

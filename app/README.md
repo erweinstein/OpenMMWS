@@ -1,0 +1,106 @@
+# OpenMMWS app
+
+The step-by-step interface of OpenMMWS, in the same design as the HLMSteps app: a menu bar, the
+steps on the left (drawn as a line with stations), the current step's choices in the middle, its
+results on the right, and MMWS's two status lights in the status bar. Written in Rust with Dioxus
+0.7.9 and compiled to WebAssembly; every computation is done in the browser by `openmmws-core`
+(`../core`), so the web version needs only a server for its files, and nothing the user opens
+leaves the computer.
+
+## The steps (MMWS 2.4's screens)
+
+1. **Data and variables.** File → Open data file (comma- or tab-separated text, Stata .dta of
+   Stata 8 and later, SPSS .sav, uncompressed or compressed) or an example (the nsw_cps data; the
+   made-up tutoring data). Each variable gets a role: ID, outcome, treatment (0/1), important
+   covariate, other covariate (a candidate for backward removal) or Bal. score (a logit computed
+   elsewhere); discrete covariates are marked (whole numbers, at most 10 values, by default).
+   Buttons: Show descriptives, Show bivariate stats (before weighting), Tolerance table, and Do
+   regression (backward removal of other covariates).
+2. **Propensity score.** Logistic regression of the treatment on every covariate, by maximum
+   likelihood or MMWS 2.4's clipped algorithm; or the user's own balancing score.
+3. **Common support.** Full range, common support (the overlap of the two groups' ranges; with
+   compatibility on, the treated group's range as in MMWS 2.4) or common support with calipers
+   (0.2 SD by default), with a histogram of the score by group and the bounds; Relative
+   descriptives.
+4. **Strata.** The number of strata (blocks of ceiling(n/k) cases, as MMWS forms them), the
+   stratum table with the F test (first status light), a histogram with the cut points, editable
+   cut points and Reset to default, and the balance within strata of any covariate.
+5. **Weights and balance.** The MMWS table (ATE weights, or ATT), then the balance-checking
+   tables after weighting with the summary counts (second status light).
+6. **Treatment effect.** Weighted least squares of the outcome on the treatment, optionally with
+   covariates, with model-based and robust SEs.
+7. **Sensitivity analysis.** MMWS's table of ζ, λ, the bias ζλ and the adjusted effect with 95%
+   intervals.
+
+File → Save data with strata and weights (.csv or SPSS .sav; adds stratum, mmws_wgt, eta and phi,
+as MMWS does, renamed if the data already have such names) and Save results (.html, every step's
+tables and graphs in one file, which Word opens).
+
+Options → **MMWS 2.4 compatibility** reproduces MMWS 2.4's output, including what it computes
+incorrectly (see Help → How OpenMMWS differs from MMWS 2.4 and `docs/MMWS-program-internals.md`).
+It doesn't reproduce MMWS 2.4's row-pairing bug after common support.
+
+Screenshots (nsw_cps data): `screenshots/`.
+
+## Checks
+
+- The core's tests (`cargo test -p openmmws-core`) compare every step with the R package
+  `mmwsteps` on the nsw_cps data, default and MMWS-compatible, and the Stata and SPSS readers with
+  the same data written by haven (Stata 8 to 15; SPSS uncompressed and compressed).
+- The app was driven in headless Chrome (Playwright) through every step on the nsw_cps data, with
+  compatibility off and on; every number shown matched `mmwsteps` (for example the treatment
+  effect 736.7680, SEs 2015.4771 and 1439.7050, and with compatibility 295.7926). On the made-up
+  tutoring data with compatibility on, the stratum table, the weights and the balance-checking
+  tables (2 and 5 strata) match MMWS 2.4's own output on Windows 11
+  (`mmwsteps/inst/extdata/tutoring/`) to every printed digit.
+- Saved .sav files read back in R (haven) with the same values as the .csv.
+
+## Build
+
+```
+rustup target add wasm32-unknown-unknown x86_64-pc-windows-gnu
+cargo install dioxus-cli --version 0.7.9
+cd app && dx build --platform web --release --features web
+# the files: ../target/dx/openmmws-app/release/web/public
+cargo build --release -p openmmws-local                                   # Linux/macOS launcher
+cargo build --release -p openmmws-local --target x86_64-pc-windows-gnu    # Windows (MinGW linker)
+```
+
+`OpenMMWS` (the launcher, `launcher/`) serves the `public` folder next to it on 127.0.0.1 with a
+free port and opens the browser; `OpenMMWS --no-browser --port 8090 PATH` serves PATH on a fixed
+port. The Windows download is `OpenMMWS.exe` with the `public` folder beside it (checked under
+Wine).
+
+## On the Lightsail server
+
+The app is a set of static files, so any web server can serve it; no R, no sign-in. On the course
+server, beside HLMSteps:
+
+1. Copy the zip up and unpack it (as for the other zips):
+   `cd ~ && unzip -oq openmmws-app.zip -d openmmws-app`.
+2. Put the files where Caddy can read them, e.g. `sudo mkdir -p /srv/openmmws && sudo cp -r
+   ~/openmmws-app/web/public/. /srv/openmmws/` (mount `/srv/openmmws` into the Caddy container
+   if Caddy runs in Docker).
+3. Add a site to the Caddyfile and reload Caddy:
+
+   ```
+   openmmws.3-19-25-47.sslip.io {
+       root * /srv/openmmws
+       try_files {path} /index.html
+       file_server
+   }
+   ```
+
+   Caddy gets the certificate itself, as for the other addresses, and serves `.wasm` files with
+   the right type.
+
+Alternatively run the launcher on the server (`OpenMMWS --no-browser --port 8091
+~/openmmws-app/web/public`, it listens on 127.0.0.1 only) and point Caddy at it with
+`reverse_proxy 127.0.0.1:8091`. Since nothing is computed or stored on the server, the address
+can be open to anyone, or put behind the desktops' login like HLMSteps if preferred.
+
+## Not yet
+
+MMWS's imputation of missing covariates (cases with missing values are set aside; impute
+elsewhere first) and its mediator option; saving and reopening an analysis; a desktop build with
+its own window (the launcher uses the browser instead, as HLMSteps' Windows build does).

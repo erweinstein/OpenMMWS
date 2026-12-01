@@ -26,6 +26,8 @@ open-source tools.
   - the descriptive tables (descriptives, treated-control differences before weighting, tolerance,
     full-sample and common-support descriptives) and backward removal of covariates from the
     outcome model
+  - the balance-checking tables with their summary counts (MMWS's second status light)
+  - reading Stata (.dta, Stata 8 and later) and SPSS (.sav) files, and writing .sav and .csv files
 
   It has a `compat` switch for MMWS 2.4's conventions. Its tests compare it with `mmwsteps` on
   the nsw_cps data in three set-ups (default methods and MMWS-compatible ones); everything agrees
@@ -33,13 +35,19 @@ open-source tools.
   about 1e-5 because `mmwsteps` takes the IRLS weights from the step before the last.
   `cargo run --release --bin openmmws -- DATA.csv --outcome Y --treatment Z --covariates X1,X2,...`
   runs an analysis from the command line (`--describe` adds the descriptive tables).
-- **Still to come:** the step-by-step interface.
+- **The app** (`app/`, Nov 30): MMWS's steps in a window like the HLMSteps app's (data and
+  variables, propensity score, common support, strata, weights and balance, treatment effect,
+  sensitivity analysis), with MMWS's tables, graphs and status lights, Stata/SPSS/CSV files, and
+  results saved as one HTML file. It runs in the browser (WebAssembly; nothing leaves the
+  computer): on a web server, or on Windows with `OpenMMWS.exe`. Its numbers match `mmwsteps`,
+  and with MMWS 2.4 compatibility on, MMWS 2.4's own output. See `app/README.md` (build, checks,
+  and serving it from the Lightsail server).
 
 ## Plan
 
 1. A Rust crate for the computations (done: `core/`), checked against `mmwsteps`. Still to port:
    multiple imputation.
-2. A desktop and web interface that walks through MMWS's steps in order.
+2. A desktop and web interface that walks through MMWS's steps in order (done: `app/`).
 3. Extensions MMWS 2.4 doesn't have: multivalued treatments, ATT and ATC weights, and multiple
    imputation of missing covariates.
 

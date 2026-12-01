@@ -1,0 +1,10 @@
+[package]
+name = "openmmws-local"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Runs the OpenMMWS web app on this computer: serves its files on 127.0.0.1 and opens the browser"
+
+[[bin]]
+name = "OpenMMWS"
+path = "src/main.rs"
