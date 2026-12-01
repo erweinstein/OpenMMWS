@@ -645,7 +645,7 @@ fn run_weights(mut s: S) {
         return say(s, "Form the strata first (step 4).");
     }
     let compat = *s.compat.read();
-    let est = if *s.estimand.read() == 1 { Estimand::Att } else { Estimand::Ate };
+    let est = Estimand::from_index(*s.estimand.read());
     if let Err(e) = m.weights(est, !compat) {
         return say(s, e);
     }
@@ -658,6 +658,7 @@ fn run_weights(mut s: S) {
     h += &note(match est {
         Estimand::Ate => "Marginal mean weights for the average treatment effect (ATE): w = n<sub>s</sub> &middot; Pr(Z = z) / n<sub>z,s</sub>.",
         Estimand::Att => "Weights for the average treatment effect on the treated (ATT): treated cases 1, controls n<sub>1,s</sub> &middot; Pr(Z = 0) / (n<sub>0,s</sub> &middot; Pr(Z = 1)). MMWS 2.4 offers the ATE only.",
+        Estimand::Atc => "Weights for the average treatment effect on the controls (ATC): controls 1, treated cases n<sub>0,s</sub> &middot; Pr(Z = 1) / (n<sub>1,s</sub> &middot; Pr(Z = 0)). MMWS 2.4 offers the ATE only.",
     });
     s.mm.set(Some(m));
     s.est.set(None);
@@ -774,7 +775,7 @@ fn run_impute(s: S) {
             _ => SupportMethod::Caliper(*s.cal.read()),
         },
         strata,
-        estimand: if *s.estimand.read() == 1 { Estimand::Att } else { Estimand::Ate },
+        estimand: Estimand::from_index(*s.estimand.read()),
         adjust: s.adjust.read().iter().enumerate().filter(|(i, &b)| b && *i < names.len()).map(|(i, _)| i).collect(),
         compat,
     };
@@ -790,10 +791,10 @@ fn run_impute(s: S) {
             let imp: Vec<Vec<String>> = r.missing.iter().map(|(n, k)| vec![esc(n), k.to_string()]).collect();
             h += &tbl(&["Variable", "Values imputed"], &imp);
             h += &note(&format!(
-                "{m} imputations (seed {seed}) from a multivariate normal model of the outcome, treatment and covariates, fitted by EM ({} iterations); each draws the mean and covariance matrix from their approximate posterior, then the missing values. Steps 2 to 6 were run on each completed data set with the current settings ({} strata{}), and the results pooled by Rubin\u{2019}s rules. FMI: fraction of missing information.{}{}",
+                "{m} imputations (seed {seed}) from a multivariate normal model of the outcome, treatment and covariates, fitted by EM ({} iterations); each draws the mean and covariance matrix from their approximate posterior, then the missing values. Steps 2 to 6 were run on each completed data set with the current settings ({} strata, {}), and the results pooled by Rubin\u{2019}s rules. FMI: fraction of missing information.{}{}",
                 r.em_iterations,
                 strata,
-                if st.estimand == Estimand::Att { ", ATT" } else { ", ATE" },
+                st.estimand.label(),
                 if r.dropped > 0 { format!(" {} cases missing the outcome or treatment were set aside.", r.dropped) } else { String::new() },
                 if role_cols(s, Role::Score).is_empty() && !s.mm.read().as_ref().is_some_and(|m| m.strata.as_ref().is_some_and(|x| x.cuts.is_some())) { String::new() } else { " The propensity model is refitted and the strata are equal-frequency in every imputation; your own balancing score and cut points are not used.".to_string() }
             ));
@@ -1135,6 +1136,7 @@ fn App() -> Element {
                             div { class: "radios",
                                 label { class: "radio", input { r#type: "radio", name: "est", checked: *s.estimand.read() == 0, onchange: move |_| s.estimand.set(0) } "Average treatment effect (ATE; MMWS 2.4)" }
                                 label { class: "radio", input { r#type: "radio", name: "est", checked: *s.estimand.read() == 1, onchange: move |_| s.estimand.set(1) } "Average treatment effect on the treated (ATT)" }
+                                label { class: "radio", input { r#type: "radio", name: "est", checked: *s.estimand.read() == 2, onchange: move |_| s.estimand.set(2) } "Average treatment effect on the controls (ATC)" }
                             }
                             div { class: "btns",
                                 button { class: "act primary", disabled: !have_strata, onclick: move |_| run_weights(s), "Compute weights (MMWS table)" }

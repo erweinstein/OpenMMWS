@@ -1,6 +1,6 @@
 //! openmmws: run an MMWS analysis from the command line.
 //!   openmmws DATA.csv --outcome Y --treatment Z --covariates X1,X2,... [--strata 5]
-//!            [--support full|overlap|caliper] [--att] [--compat] [--mmws-propensity] [--describe]
+//!            [--support full|overlap|caliper] [--att | --atc] [--compat] [--mmws-propensity] [--describe]
 //!            [--impute M [--seed S]]
 use openmmws::impute::{mmws_impute, Steps};
 use openmmws::{data, describe, Estimand, Mmws, SupportMethod};
@@ -32,7 +32,13 @@ fn run() -> Result<(), String> {
         _ => SupportMethod::Full,
     };
     let strata = arg(&args, "--strata").and_then(|s| s.parse().ok()).unwrap_or(5);
-    let estimand = if args.iter().any(|a| a == "--att") { Estimand::Att } else { Estimand::Ate };
+    let estimand = if args.iter().any(|a| a == "--att") {
+        Estimand::Att
+    } else if args.iter().any(|a| a == "--atc") {
+        Estimand::Atc
+    } else {
+        Estimand::Ate
+    };
     if let Some(mi) = arg(&args, "--impute") {
         let mi: usize = mi.parse().map_err(|_| "--impute needs the number of imputations")?;
         let seed: u64 = arg(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
@@ -45,7 +51,7 @@ fn run() -> Result<(), String> {
         for (n, k) in &r.missing {
             println!("  {:<16} {:>6} values imputed", n, k);
         }
-        println!("\nTreatment effect ({}), pooled by Rubin's rules", if estimand == Estimand::Att { "ATT" } else { "ATE" });
+        println!("\nTreatment effect ({}), pooled by Rubin's rules", estimand.label());
         for (label, rows) in [("model-based SEs", &r.model_based), ("robust SEs", &r.robust)] {
             println!("  with {label}");
             for (n, q) in r.names.iter().zip(rows.iter()) {
@@ -98,7 +104,7 @@ fn run() -> Result<(), String> {
     for r in &b.rows {
         println!("  stratum {}: n0 {:>5} mean {:>9.4}   n1 {:>5} mean {:>9.4}", r.stratum, r.n0, r.mean0, r.n1, r.mean1);
     }
-    println!("\nTreatment effect ({})", if m.weights.as_ref().unwrap().estimand == Estimand::Att { "ATT" } else { "ATE" });
+    println!("\nTreatment effect ({})", m.weights.as_ref().unwrap().estimand.label());
     for i in 0..e.coef.len() {
         println!("  {:<12} {:>10.4}  SE {:>8.4}  t {:>8.4}  p {:>7.4}   robust SE {:>8.4}  t {:>8.4}  p {:>7.4}", e.names[i], e.coef[i], e.se[i], e.t[i], e.p[i], e.se_robust[i], e.t_robust[i], e.p_robust[i]);
     }

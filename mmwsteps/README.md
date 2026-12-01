@@ -55,11 +55,12 @@ These were compared with MMWS's own saved output.
   - Common support works on the right cases.
   - Strata are cut after trimming.
   - Strata with nobody in one group are flagged, and their cases get weight 0 by default (`empty = "keep"` gives MMWS's behavior).
+- **Other estimands:** `mmws_weights(x, "ATT")` and `mmws_weights(x, "ATC")` give the effect on the treated (controls weighted n₁ₛ·Pr(Z = 0)/(n₀ₛ·Pr(Z = 1)), treated cases 1) and on the controls (treated cases weighted n₀ₛ·Pr(Z = 1)/(n₁ₛ·Pr(Z = 0)), controls 1). MMWS 2.4 offers the ATE only.
 - **Standard errors (confirmed Nov 10 by decompiling MMWS and checking against its output):**
   - Weighted outcome model: model-based SE = s² (X′WX)⁻¹ X′W²X (X′WX)⁻¹ with s² = Σe²/(n − p − 2) (unweighted residuals); robust SE = HC0 sandwich. `estimate_effect(compat = TRUE)` reproduces MMWS's table to all printed digits on the class's nsw data, with and without covariates. The default uses n − p.
   - Per-stratum t-tests in the balance table: MMWS measures each group's spread around the *other* group's mean, SE² = Σ_T (x − x̄_C)²/((n₁ − 1)n₁) + Σ_C (x − x̄_T)²/((n₀ − 1)n₀). This inflates the SE by roughly the squared mean difference, so the t-tests are conservative when the groups differ. `balance(compat = TRUE)` reproduces it exactly (STAR, all five strata); the default is Welch's SE.
   - MMWS's p-values for these tables are two-sided normal p-values with the Abramowitz & Stegun 26.2.18 approximation (correct here, unlike the propensity table).
-- **Imputation:** `mmws_impute()` does multiple imputation under a multivariate normal model (EM, then data augmentation), runs the MMWS steps on each completed data set and pools the treatment effect by Rubin's rules (both SE types, with the fraction of missing information). MMWS's imputations are random draws too, so they can be matched only in distribution.
+- **Imputation:** `mmws_impute()` does multiple imputation under a multivariate normal model (EM, then data augmentation), runs the MMWS steps on each completed data set (any estimand) and pools the treatment effect by Rubin's rules (both SE types, with the fraction of missing information). MMWS's imputations are random draws too, so they can be matched only in distribution.
 
 ## License
 

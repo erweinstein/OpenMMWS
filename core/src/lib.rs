@@ -73,8 +73,30 @@ pub struct Strata {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Estimand {
+    /// the average treatment effect (MMWS 2.4's only choice)
     Ate,
+    /// on the treated: controls reweighted to the treated cases' distribution over strata
     Att,
+    /// on the controls: treated cases reweighted to the controls' distribution over strata
+    Atc,
+}
+
+impl Estimand {
+    pub fn label(self) -> &'static str {
+        match self {
+            Estimand::Ate => "ATE",
+            Estimand::Att => "ATT",
+            Estimand::Atc => "ATC",
+        }
+    }
+    /// 0 ATE, 1 ATT, 2 ATC (the order of the interfaces' choices)
+    pub fn from_index(i: u8) -> Estimand {
+        match i {
+            1 => Estimand::Att,
+            2 => Estimand::Atc,
+            _ => Estimand::Ate,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -473,13 +495,10 @@ impl Mmws {
             let g = z[i] as usize;
             w[i] = match estimand {
                 Estimand::Ate => ns[s] as f64 * pz[g] / nzs[s][g] as f64,
-                Estimand::Att => {
-                    if g == 1 {
-                        1.0
-                    } else {
-                        nzs[s][1] as f64 * pz[0] / (nzs[s][0] as f64 * pz[1])
-                    }
-                }
+                Estimand::Att if g == 1 => 1.0,
+                Estimand::Att => nzs[s][1] as f64 * pz[0] / (nzs[s][0] as f64 * pz[1]),
+                Estimand::Atc if g == 0 => 1.0,
+                Estimand::Atc => nzs[s][0] as f64 * pz[1] / (nzs[s][1] as f64 * pz[0]),
             };
         }
         let table = (1..=k)

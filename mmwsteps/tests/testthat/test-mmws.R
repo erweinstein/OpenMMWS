@@ -24,6 +24,19 @@ test_that("weights are n_s Pr(Z=z) / n_zs and sum to group sizes", {
   expect_equal(sum(x$weights[z == 1]), sum(z == 1))
 })
 
+test_that("ATT and ATC weights reweight one group to the other's strata", {
+  x <- mmws_data(d, "y", "z", c("x1", "x2")) |> propensity() |> stratify(5)
+  s <- x$strata$stratum; z <- d$z
+  n0s <- as.vector(tapply(z == 0, s, sum))[s]; n1s <- as.vector(tapply(z == 1, s, sum))[s]
+  att <- mmws_weights(x, "ATT")$weights; atc <- mmws_weights(x, "ATC")$weights
+  expect_equal(att[z == 1], rep(1, sum(z == 1)))
+  expect_equal(atc[z == 0], rep(1, sum(z == 0)))
+  expect_equal(unname(atc[z == 1]), unname((n0s * mean(z) / (n1s * (1 - mean(z))))[z == 1]))
+  # the weighted treated cases have the controls' distribution over strata, scaled to the treated total
+  expect_equal(unname(tapply(atc * (z == 1), s, sum)), unname(tapply(z == 0, s, sum)) * mean(z) / (1 - mean(z)))
+  expect_equal(sum(atc[z == 1]), sum(z == 1))
+})
+
 test_that("balance F-statistic is MMWS's formula", {
   x <- mmws_data(d, "y", "z", c("x1", "x2")) |> propensity() |> stratify(5)
   b <- balance(x); s <- x$strata$stratum; v <- x$score

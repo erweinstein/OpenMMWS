@@ -27,7 +27,7 @@ fn matches_mmwsteps_on_nsw_cps() {
     let t = data::read_delimited(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../mmwsteps/inst/extdata/nsw_mmws.csv")).unwrap()).unwrap();
     let cn: Vec<String> = ["age", "education", "black", "hispanic", "married", "nodegree", "re75", "re74"].iter().map(|s| s.to_string()).collect();
     let cv: Vec<Vec<f64>> = cn.iter().map(|n| t.col(n).unwrap().to_vec()).collect();
-    let cases = [("A", false, SupportMethod::Full, 5, Estimand::Ate, false), ("B", true, SupportMethod::Caliper(0.2), 10, Estimand::Att, true), ("C", false, SupportMethod::Overlap, 6, Estimand::Ate, true)];
+    let cases = [("A", false, SupportMethod::Full, 5, Estimand::Ate, false), ("B", true, SupportMethod::Caliper(0.2), 10, Estimand::Att, true), ("C", false, SupportMethod::Overlap, 6, Estimand::Ate, true), ("E", false, SupportMethod::Full, 5, Estimand::Atc, false)];
     for (name, mmws_alg, sup, k, est, compat) in cases {
         let w = |key: &str| g[&(name.to_string(), key.to_string())].clone();
         let mut m = Mmws::new(t.col("re78").unwrap(), t.col("treat").unwrap(), cn.clone(), cv.clone()).unwrap();

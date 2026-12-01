@@ -7,7 +7,8 @@ out <- list()
 put <- function(case, key, v) out[[length(out) + 1]] <<- data.frame(case = case, key = key, i = seq_along(v), value = sprintf("%.17g", v))
 cases <- list(A = list(method = "ml", support = "full", k = 5, est = "ATE", compat = FALSE),
               B = list(method = "mmws", support = "caliper", k = 10, est = "ATT", compat = TRUE),
-              C = list(method = "ml", support = "overlap", k = 6, est = "ATE", compat = TRUE))
+              C = list(method = "ml", support = "overlap", k = 6, est = "ATE", compat = TRUE),
+              E = list(method = "ml", support = "full", k = 5, est = "ATC", compat = FALSE))
 for (nm in names(cases)) {
   o <- cases[[nm]]
   x <- mmws_data(d, "re78", "treat", cv) |> propensity(method = o$method) |> common_support(o$support, compat = o$compat) |>
