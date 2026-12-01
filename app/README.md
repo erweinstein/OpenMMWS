@@ -11,11 +11,16 @@ leaves the computer.
 
 1. **Data and variables.** File → Open data file (comma- or tab-separated text, Stata .dta of
    Stata 8 and later, SPSS .sav, uncompressed or compressed) or an example (the nsw_cps data; the
-   made-up tutoring data). Each variable gets a role: ID, outcome, treatment (0/1), important
-   covariate, other covariate (a candidate for backward removal) or Bal. score (a logit computed
-   elsewhere); discrete covariates are marked (whole numbers, at most 10 values, by default).
+   made-up tutoring data; made-up data on three programs). Each variable gets a role: ID,
+   outcome, treatment, important covariate, other covariate (a candidate for backward removal)
+   or Bal. score (a logit computed elsewhere); discrete covariates are marked (whole numbers, at most 10 values, by default).
    Buttons: Show descriptives, Show bivariate stats (before weighting), Tolerance table, and Do
-   regression (backward removal of other covariates).
+   regression (backward removal of other covariates). When the treatment has three or more
+   categories, **Run MMWS for a multivalued treatment** (with the number of strata and full range
+   or common support) fits a multinomial propensity model, forms strata and weights for each
+   category (Hong, 2012), checks balance and estimates each category's effect against the first;
+   steps 2 to 7 are for a 0/1 treatment. File → Open example: three programs (made-up data,
+   `mmwsteps/inst/extdata/multi/`) shows it.
 2. **Propensity score.** Logistic regression of the treatment on every covariate, by maximum
    likelihood or MMWS 2.4's clipped algorithm; or the user's own balancing score.
 3. **Common support.** Full range, common support (the overlap of the two groups' ranges; with
@@ -58,6 +63,9 @@ Screenshots (nsw_cps data): `screenshots/` (`6-multiple-imputation.png`: the nsw
   tables (2 and 5 strata) match MMWS 2.4's own output on Windows 11
   (`mmwsteps/inst/extdata/tutoring/`) to every printed digit.
 - Saved .sav files read back in R (haven) with the same values as the .csv.
+- The multivalued analysis of the three-programs example gives in the app the same numbers as
+  `mmwsteps::mmws_multi` (effects 2.3910 and 3.5528, SEs 0.6391 and 0.7857); the core's test
+  checks every table against it, with the full range and with common support.
 - Multiple imputation on `core/tests/data/nsw_mi.csv` (200 imputations, seed 1) gives in the app
   the same pooled numbers as the command line (treatment effect 20.8488, SE 2124.6950, robust SE
   1525.0878); `mmwsteps::mmws_impute` (its own random numbers) gives 30.75, 2137.29 and 1511.31,
