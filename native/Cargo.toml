@@ -1,0 +1,17 @@
+[package]
+name = "openmmws-native"
+version = "0.0.1"
+edition = "2021"
+description = "Experiment: OpenMMWS with each platform's own controls (libui-ng, via the libui crate)"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "openmmws-native"
+path = "src/main.rs"
+
+[dependencies]
+openmmws-core = { path = "../core" }
+libui = "0.5"
+
+# kept out of the main workspace, so the web app's builds don't need GTK
+[workspace]

@@ -1,0 +1,7 @@
+# Windows (MinGW): link the C++ and C runtimes statically, so the .exe needs only Windows' own DLLs
+# (libui-ng's Windows code is C++; the cc crate would otherwise link libstdc++-6.dll)
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "target-feature=+crt-static", "-L", "native=/usr/lib/gcc/x86_64-w64-mingw32/13-win32"]
+
+[env]
+CXXSTDLIB_x86_64_pc_windows_gnu = "static=stdc++"
