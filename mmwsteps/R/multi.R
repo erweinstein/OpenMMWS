@@ -158,3 +158,43 @@ print.mmws_multi <- function(x, ...) {
   print(f4(x$estimate), row.names = FALSE)
   invisible(x)
 }
+
+#' Multiple imputation with a multivalued treatment
+#'
+#' As [mmws_impute()], for a treatment with three or more categories: the
+#' missing values of the outcome and the covariates are imputed `m` times from
+#' a multivariate normal model that includes indicators of the treatment
+#' categories, [mmws_multi()] is run on each completed data set, and each
+#' category's effect is pooled with Rubin's rules (separately for the
+#' model-based and the robust standard errors).
+#' @inheritParams mmws_multi
+#' @param m number of imputations.
+#' @param seed random seed (for reproducible imputations).
+#' @return an object of class `mmws_mi`, as [mmws_impute()] returns.
+#' @export
+mmws_multi_impute <- function(data, outcome, treatment, covariates, m = 5, k = 5,
+                              support = c("full", "overlap"), adjust = NULL, seed = NULL) {
+  support <- match.arg(support)
+  if (!is.null(seed)) set.seed(seed)
+  d <- as.data.frame(data)
+  d <- d[!is.na(d[[outcome]]) & !is.na(d[[treatment]]), , drop = FALSE]
+  lev <- sort(unique(d[[treatment]]))
+  if (length(lev) < 3) stop("the treatment has ", length(lev), " categories; use mmws_impute() for two")
+  D <- outer(d[[treatment]], lev[-1], "==") * 1
+  Y <- cbind(as.matrix(d[, outcome, drop = FALSE]), D, as.matrix(d[, covariates]))
+  storage.mode(Y) <- "double"
+  vars <- c(outcome, paste0(treatment, "=", lev[-1]), covariates)
+  nmiss <- stats::setNames(colSums(is.na(Y)), vars)
+  em <- .em_mvn(Y)
+  res <- vector("list", m); comp <- vector("list", m)
+  for (i in seq_len(m)) {
+    Yi <- .impute_once(Y, em$mu, em$S)
+    di <- d; di[, c(outcome, covariates)] <- Yi[, c(1, ncol(D) + 1 + seq_along(covariates))]
+    comp[[i]] <- di
+    res[[i]] <- mmws_multi(di, outcome, treatment, covariates, k = k, support = support, adjust = adjust)$estimate
+  }
+  out <- .pool_mi(res, m)
+  out$missing <- nmiss[nmiss > 0]; out$em_iterations <- em$iterations; out$completed <- comp
+  class(out) <- "mmws_mi"
+  out
+}

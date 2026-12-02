@@ -30,7 +30,8 @@ open-source tools.
   - reading Stata (.dta, Stata 8 and later) and SPSS (.sav) files, and writing .sav and .csv files
   - treatments with three or more categories (Hong, 2012): a multinomial propensity model, strata
     and weights for each category, balance within strata and after weighting, and each category's
-    effect against the first (`core/src/multi.rs`, as `mmwsteps::mmws_multi` does it)
+    effect against the first, with covariance adjustment and multiple imputation
+    (`core/src/multi.rs`, as `mmwsteps::mmws_multi` and `mmws_multi_impute` do it)
   - multiple imputation of missing values (a multivariate normal model fitted by EM; each
     imputation draws the mean and covariance matrix from their approximate posterior, then the
     missing values), with the steps run on each completed data set and the results pooled by

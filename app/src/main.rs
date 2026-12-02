@@ -8,7 +8,8 @@ use openmmws::check::BalanceCheck;
 use openmmws::data::Table;
 use openmmws::dist::p_norm_as;
 use openmmws::impute::{mmws_impute, Steps};
-use openmmws::multi::{fmt_level, mmws_multi, MultiSupport};
+use openmmws::impute::mmws_multi_impute;
+use openmmws::multi::{fmt_level, mmws_multi, MultiResult, MultiSupport};
 use openmmws::{describe, io, Estimand, Estimate, Mmws, SupportMethod};
 use std::rc::Rc;
 
@@ -83,6 +84,9 @@ struct S {
     mi_m: Signal<usize>,
     mi_seed: Signal<u64>,
     msup: Signal<bool>,
+    /// covariates chosen for covariance adjustment in the multivalued outcome model (names)
+    madj: Signal<Vec<String>>,
+    multi: Signal<Option<(Vec<String>, MultiResult)>>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -212,6 +216,7 @@ fn reset_analysis(mut s: S) {
     s.est.set(None);
     s.light1.set(None);
     s.light2.set(None);
+    s.multi.set(None);
 }
 
 fn load_table(mut s: S, name: &str, t: Table, preset: &[(&str, Role)]) {
@@ -394,7 +399,8 @@ fn run_multi(s: S) {
     let covs: Vec<Vec<f64>> = cv.iter().map(|&c| t.cols[c].clone()).collect();
     let k = (*s.k.read()).max(1);
     let sup = if *s.msup.read() { MultiSupport::Overlap } else { MultiSupport::Full };
-    let r = match mmws_multi(&t.cols[y[0]], &t.cols[z[0]], &names, &covs, k, sup, &[]) {
+    let adj: Vec<usize> = s.madj.read().iter().filter_map(|a| names.iter().position(|n| n == a)).collect();
+    let r = match mmws_multi(&t.cols[y[0]], &t.cols[z[0]], &names, &covs, k, sup, &adj) {
         Ok(r) => r,
         Err(e) => return say(s, format!("Not computable: {e}.")),
     };
@@ -436,9 +442,90 @@ fn run_multi(s: S) {
     let e = &r.estimate;
     let er: Vec<Vec<String>> = (0..e.names.len()).map(|i| vec![esc(&e.names[i]), f4(e.coef[i]), f4(e.se[i]), f4(e.t[i]), f4(e.p[i]), f4(e.se_robust[i]), f4(e.t_robust[i]), f4(e.p_robust[i])]).collect();
     h += &tbl(&["Variable", "Coefficient", "SE (model-based)", "t", "p", "SE (robust)", "t", "p"], &er);
-    h += &note(&format!("Weighted least squares of the outcome on indicators of the categories other than {}, {} cases; t on {} d.f.; robust SEs: the sandwich (HC0). Each coefficient estimates the average effect of that category against {}.", esc(&lv[0]), e.n, e.df, esc(&lv[0])));
+    h += &note(&format!("Weighted least squares of the outcome on indicators of the categories other than {}{}, {} cases; t on {} d.f.; robust SEs: the sandwich (HC0). Each coefficient estimates the average effect of that category against {}.", esc(&lv[0]), if adj.is_empty() { String::new() } else { format!(", adjusted for {}", esc(&adj.iter().map(|&a| names[a].as_str()).collect::<Vec<_>>().join(", "))) }, e.n, e.df, esc(&lv[0])));
     add_out(s, 1, "MMWS for a multivalued treatment", h);
+    let mut sm = s;
+    sm.multi.set(Some((names.clone(), r)));
     say(s, "MMWS for a multivalued treatment done.");
+}
+
+/// Multiple imputation with a multivalued treatment: impute, run the multivalued analysis on each
+/// completed data set with the current settings, pool by Rubin's rules.
+fn run_multi_impute(s: S) {
+    let Some(t) = s.table.read().clone() else { return say(s, "Open a data file first (File menu).") };
+    let (y, z, cv) = (role_cols(s, Role::Outcome), role_cols(s, Role::Treatment), cov_cols(s));
+    if y.len() != 1 || z.len() != 1 || cv.is_empty() {
+        return say(s, "Choose one outcome, one treatment and at least one covariate.");
+    }
+    let names: Vec<String> = cv.iter().map(|&c| t.names[c].clone()).collect();
+    let covs: Vec<Vec<f64>> = cv.iter().map(|&c| t.cols[c].clone()).collect();
+    let k = (*s.k.read()).max(1);
+    let sup = if *s.msup.read() { MultiSupport::Overlap } else { MultiSupport::Full };
+    let adj: Vec<usize> = s.madj.read().iter().filter_map(|a| names.iter().position(|n| n == a)).collect();
+    let (m, seed) = (*s.mi_m.read(), *s.mi_seed.read());
+    match mmws_multi_impute(&t.cols[y[0]], &t.cols[z[0]], &names, &covs, m, k, sup, &adj, seed) {
+        Ok(r) => {
+            let row = |n: &str, q: &[f64; 6]| vec![esc(n), f4(q[0]), f4(q[1]), f4(q[2]), format!("{:.1}", q[3]), f4(q[4]), f4(q[5])];
+            let head = ["Variable", "Coefficient", "SE", "t", "d.f.", "p", "FMI"];
+            let mut h = String::from("<h3>With model-based SEs</h3>");
+            h += &tbl(&head, &r.names.iter().zip(&r.model_based).map(|(n, q)| row(n, q)).collect::<Vec<_>>());
+            h += "<h3>With robust SEs</h3>";
+            h += &tbl(&head, &r.names.iter().zip(&r.robust).map(|(n, q)| row(n, q)).collect::<Vec<_>>());
+            let imp: Vec<Vec<String>> = r.missing.iter().map(|(n, k)| vec![esc(n), k.to_string()]).collect();
+            h += &tbl(&["Variable", "Values imputed"], &imp);
+            h += &note(&format!(
+                "{m} imputations (seed {seed}) from a multivariate normal model of the outcome, indicators of the treatment categories and the covariates, fitted by EM ({} iterations); each draws the mean and covariance matrix from their approximate posterior, then the missing values. The multivalued analysis ({k} strata per category, {}) was run on each completed data set and the results pooled by Rubin\u{2019}s rules. FMI: fraction of missing information.{}",
+                r.em_iterations,
+                if sup == MultiSupport::Overlap { "common support" } else { "full range" },
+                if r.dropped > 0 { format!(" {} cases missing the outcome or treatment were set aside.", r.dropped) } else { String::new() }
+            ));
+            add_out(s, 1, "Multivalued treatment: effects pooled over multiple imputations", h);
+            say(s, format!("Pooled over {m} imputations."));
+        }
+        Err(e) => say(s, format!("Multiple imputation not computable: {e}.")),
+    }
+}
+
+/// The data with, for each treatment category z, the stratum and logit score on z's score, and
+/// the weight (cases outside the analysis blank).
+fn save_multi(s: S, sav: bool) {
+    let Some(t) = s.table.read().clone() else { return say(s, "Open a data file first.") };
+    let Some((_, r)) = s.multi.read().clone() else { return say(s, "Run MMWS for a multivalued treatment first.") };
+    let n = t.cols[0].len();
+    let mut names = t.names.clone();
+    let mut cols = t.cols.clone();
+    let mut add = |base: String, v: Vec<f64>| {
+        let mut nm = base.clone();
+        let mut k = 1;
+        while names.contains(&nm) {
+            nm = format!("{base}_{k}");
+            k += 1;
+        }
+        names.push(nm);
+        cols.push(v);
+    };
+    let spread = |f: &dyn Fn(usize) -> f64| -> Vec<f64> {
+        let mut v = vec![f64::NAN; n];
+        for (pos, &i) in r.rows.iter().enumerate() {
+            v[i] = f(pos);
+        }
+        v
+    };
+    for (j, l) in r.levels.iter().enumerate() {
+        let lab = fmt_level(*l);
+        add(format!("stratum_{lab}"), spread(&|p| r.strata[j][p].map_or(f64::NAN, |x| x as f64)));
+        add(format!("eta_{lab}"), spread(&|p| r.score[j][p]));
+    }
+    add("mmws_wgt".into(), spread(&|p| if r.weights[p] > 0.0 { r.weights[p] } else { f64::NAN }));
+    let out = Table { names, cols };
+    let stem = s.fname.read().split([' ', '.']).next().unwrap_or("data").to_string();
+    if sav {
+        use base64::Engine;
+        download_b64(&format!("{stem}_mmws_multi.sav"), "application/octet-stream", &base64::engine::general_purpose::STANDARD.encode(io::write_sav(&out)));
+    } else {
+        download_text(&format!("{stem}_mmws_multi.csv"), "text/csv", &io::write_csv(&out));
+    }
+    say(s, "Saved the data with, for each category z, stratum_z and eta_z (its stratum on z\u{2019}s score, and that score\u{2019}s logit), and mmws_wgt (the weight); cases outside the analysis are blank.");
 }
 
 // step 2 ---------------------------------------------------------------------------------------
@@ -1043,6 +1130,8 @@ fn App() -> Element {
         mi_m: use_signal(|| 20),
         mi_seed: use_signal(|| 1),
         msup: use_signal(|| false),
+        madj: use_signal(Vec::new),
+        multi: use_signal(|| None),
     };
     use_effect(|| {
         let _ = document::eval(A11Y_JS);
@@ -1314,6 +1403,14 @@ fn StepVars(s: S) -> Element {
     let disc = s.disc.read().clone();
     let ncase = t.cols[0].len();
     let ncat = treatment_levels(s).len();
+    let mcov: Vec<String> = cov_cols(s).iter().map(|&c| t.names[c].clone()).collect();
+    let have_multi = s.multi.read().is_some();
+    let m_incomplete = if ncat > 2 {
+        let used: Vec<usize> = role_cols(s, Role::Outcome).into_iter().chain(role_cols(s, Role::Treatment)).chain(cov_cols(s)).collect();
+        (0..ncase).filter(|&i| used.iter().any(|&c| t.cols[c][i].is_nan())).count()
+    } else {
+        0
+    };
     rsx! {
         p { class: "hint", "Give each variable its role. Covariates marked \u{201c}other\u{201d} are candidates for backward removal; MMWS treats a covariate with whole-number values and at most 10 categories as discrete." }
         table { class: "vartable",
@@ -1371,6 +1468,30 @@ fn StepVars(s: S) -> Element {
                     label { class: "radio", input { r#type: "radio", name: "msup", checked: !*s.msup.read(), onchange: move |_| s.msup.set(false) } "Full range" }
                     label { class: "radio", input { r#type: "radio", name: "msup", checked: *s.msup.read(), onchange: move |_| s.msup.set(true) } "Common support" }
                     button { class: "act primary", onclick: move |_| run_multi(s), "Run MMWS for a multivalued treatment" }
+                }
+                p { class: "hint", "Adjust the outcome model for (optional):" }
+                div { class: "checklist",
+                    for n in mcov.iter().cloned() {
+                        label { class: "radio",
+                            input { r#type: "checkbox", checked: s.madj.read().contains(&n),
+                                onchange: { let n = n.clone(); move |e: Event<FormData>| { let v = e.checked(); let mut a = s.madj.write(); a.retain(|x| x != &n); if v { a.push(n.clone()); } } } }
+                            "{n}"
+                        }
+                    }
+                }
+                div { class: "btns",
+                    button { class: "act", disabled: !have_multi, onclick: move |_| save_multi(s, false), "Save data with strata and weights (.csv)" }
+                    button { class: "act", disabled: !have_multi, onclick: move |_| save_multi(s, true), "Save data with strata and weights (SPSS .sav)" }
+                }
+                if m_incomplete > 0 {
+                    p { class: "hint", "{m_incomplete} cases are missing a value of a variable used. Impute them, run the analysis on each completed data set, and pool the estimates:" }
+                    div { class: "btns",
+                        label { class: "inline", "Imputations"
+                            input { class: "num", r#type: "number", min: "2", max: "1000", step: "1", value: "{s.mi_m}", oninput: move |e| { if let Ok(v) = e.value().parse::<usize>() { s.mi_m.set(v.clamp(2, 1000)) } } } }
+                        label { class: "inline", "Seed"
+                            input { class: "num", r#type: "number", min: "1", step: "1", value: "{s.mi_seed}", oninput: move |e| { if let Ok(v) = e.value().parse::<u64>() { s.mi_seed.set(v) } } } }
+                        button { class: "act", onclick: move |_| run_multi_impute(s), "Impute and pool" }
+                    }
                 }
             }
         }

@@ -18,8 +18,12 @@ leaves the computer.
    regression (backward removal of other covariates). When the treatment has three or more
    categories, **Run MMWS for a multivalued treatment** (with the number of strata and full range
    or common support) fits a multinomial propensity model, forms strata and weights for each
-   category (Hong, 2012), checks balance and estimates each category's effect against the first;
-   steps 2 to 7 are for a 0/1 treatment. File → Open example: three programs (made-up data,
+   category (Hong, 2012), checks balance and estimates each category's effect against the first,
+   optionally adjusted for chosen covariates. The data can then be saved with each case's stratum
+   and score for every category and its weight (.csv or .sav), and when values are missing,
+   **Impute and pool** imputes them (indicators of the treatment categories are in the
+   imputation model), runs the analysis on each completed data set and pools the effects by
+   Rubin's rules. Steps 2 to 7 are for a 0/1 treatment. File → Open example: three programs (made-up data,
    `mmwsteps/inst/extdata/multi/`) shows it.
 2. **Propensity score.** Logistic regression of the treatment on every covariate, by maximum
    likelihood or MMWS 2.4's clipped algorithm; or the user's own balancing score.
@@ -66,6 +70,10 @@ Screenshots (nsw_cps data): `screenshots/` (`6-multiple-imputation.png`: the nsw
 - The multivalued analysis of the three-programs example gives in the app the same numbers as
   `mmwsteps::mmws_multi` (effects 2.3910 and 3.5528, SEs 0.6391 and 0.7857); the core's test
   checks every table against it, with the full range and with common support.
+- The multivalued analysis adjusted for pretest, and the saved weights and scores, equal
+  `mmws_multi()`'s; with values missing (`core/tests/data/multi_mi.csv`, 200 imputations, seed
+  1) the app gives the command line's pooled numbers (program 1: 1.6765, SE 0.4947; program 2:
+  2.8103, SE 0.6423), within Monte Carlo error of `mmws_multi_impute()`'s (1.6856 and 2.8131).
 - Multiple imputation on `core/tests/data/nsw_mi.csv` (200 imputations, seed 1) gives in the app
   the same pooled numbers as the command line (treatment effect 20.8488, SE 2124.6950, robust SE
   1525.0878); `mmwsteps::mmws_impute` (its own random numbers) gives 30.75, 2137.29 and 1511.31,
