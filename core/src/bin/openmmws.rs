@@ -4,7 +4,7 @@
 //!            [--impute M [--seed S]]
 //! A treatment with three or more categories gets MMWS for a multivalued treatment (Hong, 2012):
 //! strata and weights for each category, with --support full|overlap and --adjust X1,X2.
-use openmmws::impute::{mmws_impute, Steps};
+use openmmws::impute::{mmws_impute, mmws_multi_impute, MiResult, Steps};
 use openmmws::multi::{fmt_level, mmws_multi, MultiSupport};
 use openmmws::{data, describe, Estimand, Mmws, SupportMethod};
 
@@ -48,6 +48,13 @@ fn run() -> Result<(), String> {
     if cats.len() > 2 {
         let adjust: Vec<usize> = arg(&args, "--adjust").map(|a| a.split(',').filter_map(|n| cn.iter().position(|c| c == n)).collect()).unwrap_or_default();
         let sup = if arg(&args, "--support").as_deref() == Some("overlap") { MultiSupport::Overlap } else { MultiSupport::Full };
+        if let Some(mi) = arg(&args, "--impute") {
+            let mi: usize = mi.parse().map_err(|_| "--impute needs the number of imputations")?;
+            let seed: u64 = arg(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
+            let r = mmws_multi_impute(&y, &z, &cn, &cv, mi, strata, sup, &adjust, seed)?;
+            print_mi(&r, mi, seed, "Treatment effects against the first category");
+            return Ok(());
+        }
         let r = mmws_multi(&y, &z, &cn, &cv, strata, sup, &adjust)?;
         let lv: Vec<String> = r.levels.iter().map(|v| fmt_level(*v)).collect();
         println!("MMWS for a multivalued treatment: categories {} (reference {})", lv.join(", "), lv[0]);
@@ -83,20 +90,7 @@ fn run() -> Result<(), String> {
         let seed: u64 = arg(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
         let st = Steps { propensity: vec![], mmws_propensity: args.iter().any(|a| a == "--mmws-propensity"), support, strata, estimand, adjust: vec![], compat };
         let r = mmws_impute(&y, &z, &cn, &cv, mi, &st, seed)?;
-        println!("Multiple imputation: {mi} imputations from a multivariate normal model (EM converged in {} iterations; seed {seed})", r.em_iterations);
-        if r.dropped > 0 {
-            println!("{} cases set aside for a missing outcome or treatment", r.dropped);
-        }
-        for (n, k) in &r.missing {
-            println!("  {:<16} {:>6} values imputed", n, k);
-        }
-        println!("\nTreatment effect ({}), pooled by Rubin's rules", estimand.label());
-        for (label, rows) in [("model-based SEs", &r.model_based), ("robust SEs", &r.robust)] {
-            println!("  with {label}");
-            for (n, q) in r.names.iter().zip(rows.iter()) {
-                println!("    {:<12} {:>10.4}  SE {:>8.4}  t {:>8.4}  df {:>10.1}  p {:>7.4}  FMI {:.4}", n, q[0], q[1], q[2], q[3], q[4], q[5]);
-            }
-        }
+        print_mi(&r, mi, seed, &format!("Treatment effect ({})", estimand.label()));
         return Ok(());
     }
     let mut m = Mmws::new(&y, &z, cn.clone(), cv)?;
@@ -148,4 +142,21 @@ fn run() -> Result<(), String> {
         println!("  {:<12} {:>10.4}  SE {:>8.4}  t {:>8.4}  p {:>7.4}   robust SE {:>8.4}  t {:>8.4}  p {:>7.4}", e.names[i], e.coef[i], e.se[i], e.t[i], e.p[i], e.se_robust[i], e.t_robust[i], e.p_robust[i]);
     }
     Ok(())
+}
+
+fn print_mi(r: &MiResult, mi: usize, seed: u64, title: &str) {
+    println!("Multiple imputation: {mi} imputations from a multivariate normal model (EM converged in {} iterations; seed {seed})", r.em_iterations);
+    if r.dropped > 0 {
+        println!("{} cases set aside for a missing outcome or treatment", r.dropped);
+    }
+    for (n, k) in &r.missing {
+        println!("  {:<16} {:>6} values imputed", n, k);
+    }
+    println!("\n{title}, pooled by Rubin's rules");
+    for (label, rows) in [("model-based SEs", &r.model_based), ("robust SEs", &r.robust)] {
+        println!("  with {label}");
+        for (n, q) in r.names.iter().zip(rows.iter()) {
+            println!("    {:<12} {:>10.4}  SE {:>8.4}  t {:>8.4}  df {:>10.1}  p {:>7.4}  FMI {:.4}", n, q[0], q[1], q[2], q[3], q[4], q[5]);
+        }
+    }
 }

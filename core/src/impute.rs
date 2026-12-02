@@ -376,3 +376,54 @@ pub fn mmws_impute(y: &[f64], z: &[f64], names: &[String], covs: &[Vec<f64>], m:
     let robust = (0..k).map(|j| rubin(&col(&ests, j), &col(&sers, j))).collect();
     Ok(MiResult { names: enames, model_based, robust, estimates: ests, missing, em_iterations: iters, dropped: y.len() - keep.len(), completed: comp })
 }
+
+/// Multiple imputation with a multivalued treatment, as `mmwsteps::mmws_multi_impute`: the
+/// outcome, indicators of the treatment's categories (after the first) and the covariates are
+/// modelled as multivariate normal; the missing outcome and covariate values are imputed `m`
+/// times, `multi::mmws_multi` runs on each completed data set, and each coefficient is pooled by
+/// Rubin's rules. Cases missing the outcome or the treatment are set aside.
+#[allow(clippy::too_many_arguments)]
+pub fn mmws_multi_impute(y: &[f64], t: &[f64], names: &[String], covs: &[Vec<f64>], m: usize, k: usize, support: crate::multi::MultiSupport, adjust: &[usize], seed: u64) -> Result<MiResult, String> {
+    if m < 2 {
+        return Err("multiple imputation needs at least 2 imputations".into());
+    }
+    let keep: Vec<usize> = (0..y.len()).filter(|&i| !y[i].is_nan() && !t[i].is_nan()).collect();
+    let pick = |v: &[f64]| -> Vec<f64> { keep.iter().map(|&i| v[i]).collect() };
+    let tk = pick(t);
+    let mut levels = tk.clone();
+    levels.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    levels.dedup();
+    if levels.len() < 3 {
+        return Err(format!("the treatment has {} categories; use mmws_impute for two", levels.len()));
+    }
+    let mut cols = vec![pick(y)];
+    for l in &levels[1..] {
+        cols.push(tk.iter().map(|v| if v == l { 1.0 } else { 0.0 }).collect());
+    }
+    let nd = levels.len() - 1;
+    cols.extend(covs.iter().map(|c| pick(c)));
+    let mut vn = vec!["outcome".to_string()];
+    vn.extend(levels[1..].iter().map(|l| format!("treatment={}", crate::multi::fmt_level(*l))));
+    vn.extend(names.iter().cloned());
+    let missing: Vec<(String, usize)> = cols.iter().zip(&vn).map(|(c, n)| (n.clone(), c.iter().filter(|v| v.is_nan()).count())).filter(|x| x.1 > 0).collect();
+    let (mu, s, iters) = em_mvn(&cols, 1000, 1e-8)?;
+    let mut rng = Rng::new(seed);
+    let (mut ests, mut ses, mut sers, mut comp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut enames = Vec::new();
+    for _ in 0..m {
+        let c = impute_once(&cols, &mu, &s, &mut rng)?;
+        let cv: Vec<Vec<f64>> = c[1 + nd..].to_vec();
+        let r = crate::multi::mmws_multi(&c[0], &tk, names, &cv, k, support, adjust)?;
+        let e = r.estimate;
+        enames = e.names.clone();
+        ests.push(e.coef.clone());
+        ses.push(e.se.clone());
+        sers.push(e.se_robust.clone());
+        comp.push(c);
+    }
+    let kk = enames.len();
+    let col = |v: &Vec<Vec<f64>>, j: usize| -> Vec<f64> { v.iter().map(|r| r[j]).collect() };
+    let model_based = (0..kk).map(|j| rubin(&col(&ests, j), &col(&ses, j))).collect();
+    let robust = (0..kk).map(|j| rubin(&col(&ests, j), &col(&sers, j))).collect();
+    Ok(MiResult { names: enames, model_based, robust, estimates: ests, missing, em_iterations: iters, dropped: y.len() - keep.len(), completed: comp })
+}

@@ -89,6 +89,16 @@ mmws_impute <- function(data, outcome, treatment, covariates, m = 5, k = 5, supp
       common_support(support) |> stratify(k) |> mmws_weights(estimand) |> estimate_effect(adjust)
     res[[i]] <- x$estimate$table
   }
+  out <- .pool_mi(res, m)
+  out$missing <- nmiss[nmiss > 0]; out$em_iterations <- em$iterations; out$completed <- comp
+  class(out) <- "mmws_mi"
+  out
+}
+
+#' Rubin's rules for each coefficient of a list of estimate tables
+#' (columns Predictor, Coefficient, SE, RobustSE).
+#' @noRd
+.pool_mi <- function(res, m) {
   est <- t(sapply(res, function(t) t$Coefficient)); colnames(est) <- res[[1]]$Predictor
   pool <- function(se_col) {
     U <- colMeans(t(sapply(res, function(t) t[[se_col]]^2)))
@@ -99,10 +109,7 @@ mmws_impute <- function(data, outcome, treatment, covariates, m = 5, k = 5, supp
     data.frame(Predictor = colnames(est), Coefficient = Q, SE = sqrt(Tt), t = Q / sqrt(Tt),
                df = df, p = 2 * stats::pt(-abs(Q / sqrt(Tt)), df), FMI = (r + 2 / (df + 3)) / (r + 1), row.names = NULL)
   }
-  out <- list(model_based = pool("SE"), robust = pool("RobustSE"), estimates = est, m = m,
-              missing = nmiss[nmiss > 0], em_iterations = em$iterations, completed = comp)
-  class(out) <- "mmws_mi"
-  out
+  list(model_based = pool("SE"), robust = pool("RobustSE"), estimates = est, m = m)
 }
 
 #' @export

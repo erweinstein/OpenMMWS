@@ -32,3 +32,15 @@ test_that("overlap keeps the cases within every group's range of every score", {
   expect_true(all(x$weights[!x$keep] == 0))
   expect_error(mmws_multi(d[d$program < 2, ], "score", "program", cv), "binary")
 })
+
+test_that("multivalued imputation pools mmws_multi over completed data sets", {
+  dm <- d; set.seed(3); dm$ses[sample(nrow(dm), 150)] <- NA
+  x <- mmws_multi_impute(dm, "score", "program", cv, m = 4, seed = 9)
+  expect_equal(nrow(x$model_based), 3)
+  expect_equal(unname(x$missing), 150)
+  expect_true(all(!is.na(x$completed[[2]]$ses)))
+  expect_equal(x$model_based$Coefficient, unname(colMeans(x$estimates)))
+  one <- mmws_multi(x$completed[[3]], "score", "program", cv)$estimate$Coefficient
+  expect_equal(unname(x$estimates[3, ]), one)
+  expect_error(mmws_multi_impute(dm[dm$program < 2, ], "score", "program", cv), "mmws_impute")
+})
